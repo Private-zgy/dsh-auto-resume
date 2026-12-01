@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Auto Resume",
+    "description": "After a dsh restart, wake the previous sessions and continue the plans left on disk, starting with a self-check. A \"Auto Resume\" tab in the conversation view shows this session's note, its remaining validity and a one-click disarm; a note that reaches seventy percent of its lifetime gets one reminder in the conversation. One note per session, woken serially with a concurrency cap and a single-instance lock. It never restarts anything, never intercepts requests, and never issues extra model calls.",
+    "detail": "docs/DETAIL.md"
+  }
+}

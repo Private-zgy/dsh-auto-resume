@@ -1,0 +1,19 @@
+- insert:
+    - id: auto-resume
+      name: '@local/auto-resume'
+      config:
+        enabled: true
+        # 每个会话一张便条，按会话 id 分文件；arm 只写自己那张，互不覆盖。
+        stateDir: ''
+        # 重启后等 30 秒再唤醒第一张：服务刚起来时 logger/agent 还没完全就绪。
+        delaySeconds: 30
+        # 两张便条之间隔 10 秒：J1900 + 8G，同时起两个 agent 就开始换页了。
+        wakeGapSeconds: 10
+        # 单次启动最多唤醒 3 张，超出的标 capacity，留到下一次启动。
+        maxWake: 3
+        # 便条超过 4 小时作废：够主人慢慢挑时间重启，又不至于隔天诈尸。
+        staleMinutes: 240
+        maxAttempts: 2
+        retryDelayMs: 15000
+        # 唤醒锁 10 分钟过期：防止上一次唤醒崩掉后锁永远留在那儿。
+        lockMinutes: 10
