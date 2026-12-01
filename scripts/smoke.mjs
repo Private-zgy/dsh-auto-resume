@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
-const mod = await import('./index.js')
+const mod = await import('../index.js')
 const dir = mkdtempSync(join(tmpdir(), 'auto-resume-smoke-'))
 const registered = []
 const services = new Map()

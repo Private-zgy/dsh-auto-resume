@@ -42,12 +42,15 @@ Beyond the tool call, the Web UI has a hands-on entry: an **Auto Resume** tab in
 
 | Area | Shows | Can do |
 |---|---|---|
-| Header | status badge for this session; wake-up cap and note lifetime | "Refresh" re-reads immediately |
+| Summary line | "Last restart 10:56:00 · up 12m" — how long this process has been running | — |
+| Status card (hero) | three mutually exclusive shapes: ① a live timer → 42px countdown, progress bar, who scheduled it; ② this session is waiting for idle → wait countdown; ③ neither → "no restart is scheduled" | "Cancel restart" when one is scheduled; otherwise a primary "Restart dsh in Ns" button, plus "wait for idle" when other sessions are busy |
 | This session | the plan text, every self-check, when the clock started, **remaining validity** | "Disarm" revokes it without asking the model |
-| Other sessions | each other session with a note, its status and plan summary | one-click disarm as well |
-| Restart | not scheduled: a hint plus a "Restart now" button; scheduled: **"dsh restarts in Ns" counting down every second**, the unit name and the fire time | "Cancel restart" (timer only), "Disarm" (note too) |
+| Busy (folded) | sessions other than this one still running a turn or holding a terminal | — |
+| Other sessions (folded) | each other session with a note, its status and plan summary | one-click disarm as well |
+| Recent activity (folded) | the last 12 audit entries: scheduled, cancelled, wait timeout, skipped wake-ups | — |
 
-- Four Host routes feed it, polled every 4 seconds (the countdown ticks every second): `GET /api/auto-resume.state` -> `{entries, config, restartUnits, restarts}`, `POST /api/auto-resume.disarm|restart|cancel` -> `{sessionId[, delaySeconds]}`.
+- Four Host routes feed it, polled every 4 seconds (the countdown recomputes locally every second): `GET /api/auto-resume.state` -> `{entries, config, restartUnits, restarts, busy, waits, audit, bootAt, uptimeSeconds}`, `POST /api/auto-resume.disarm|restart|cancel` -> `{sessionId[, delaySeconds]}`.
+- `bootAt` / `uptimeSeconds` are derived in `src/routes.js` from `process.uptime()` and only feed the "up 12m" line; `audit` is `readAudit(stateDir, 20)`, of which the panel renders the newest 12.
 - The routes are registered only when a `connection` service exists (Web profile). Under headless/TUI `ctx.inject(['connection'])` never fires; the plugin runs unchanged, just without a panel.
 - Two writes: disarm and restart. The panel deliberately cannot arm on your behalf: writing a plan needs the conversation's context, which is the model's job. "Restart now" only schedules the timer; it does not write a note, so have the model arm first.
 - The badge and the `status` tool read the same source (`snapshot()` / `listStates()`), so the panel and the tool never disagree.
@@ -251,8 +254,8 @@ Use `schedule_create` for periodic checks; use this for "don't lose the thread a
 ## Tests
 
 ```bash
-node --test test.mjs   # 40 cases
-node smoke.mjs         # end-to-end against a fake ctx
+npm test               # client static check + 65 flow tests + 9 unit tests
+npm run smoke          # end-to-end against a fake ctx
 ```
 
 The concurrency cases assert real behaviour, not intent: the capacity test asserts `woken` is exactly `['s0','s1','s2']`, and the lock test asserts `called === 0`.

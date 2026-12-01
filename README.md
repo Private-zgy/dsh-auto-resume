@@ -127,8 +127,27 @@ auto_resume({ action: 'restart', note: '...', checks: '...', restartDelaySeconds
 
 能重启进程的插件权限面比一般插件大，权限、命令注入面、并发与自愈、有意留的口子都写在 [SECURITY.md](./SECURITY.md)。改代码前对着那一份自查。
 
+## 文件结构
+
+```
+index.js          入口：inject / apply、启动扫描唤醒、工具定义；其余实现从 src/ re-export
+src/state.js      状态目录与便条：读写、审计、过期与续条判定
+src/restart.js    重启：unit 名、排/取消、等空闲、忙探测、toPlain
+src/routes.js     Web 路由：/api/auto-resume.state|disarm|restart|cancel
+src/tools.js      工具侧纯逻辑：命令文本拆解、直排重启识别、守卫分流
+client.js         「重启续航」标签页（无 JSX，React.createElement）
+locale/           zh / en 文案
+scripts/          check-client.mjs 静态自检 · smoke.mjs 冒烟 · wait-then-restart.sh 一次性补位
+test.mjs          流程测试（临时目录 + 假 ctx）
+test/units.test.js 纯函数单测（不碰磁盘）
+docs/             DETAIL.zh.md（中文，主）/ DETAIL.md（英文）
+```
+
 ## 测试
 
 ```bash
-node --test test.mjs
+npm test        # client 静态自检 + 65 条流程测试 + 9 条纯函数单测
+npm run lint    # 只做语法检查（node --check）
+npm run smoke   # 假 ctx 的端到端冒烟
+npm run verify  # 上面三件一起跑
 ```

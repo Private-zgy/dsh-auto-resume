@@ -108,3 +108,85 @@ link 型 dsh 插件迁移到新目录的安全顺序。
 - Validation: verified — `require.resolve('@local/auto-resume/package.json')` 落在新目录
 - Disposition: retain
 - Guidance: 已写入 meow lesson `mx43p4r1-c5e30d8e5ae44d8bb47c48d0`
+
+---
+
+## [LRN-20261201-004] insight
+
+**Logged**: 2026-12-01
+**Priority**: high
+**Status**: resolved
+**Area**: backend
+
+### Summary
+把单文件 ESM 模块拆成 `src/` 子模块时，只有「原样 re-export 全部导出名」这一条能保住调用方；拆完必须过三关：模块级 `let`、工具函数依赖的 node 内置 import、注释被误判成引用。
+
+### Details
+`index.js`（2085 行）按职责切成 state / restart / routes / tools 后，`test.mjs` 一行没改就应当能跑。实际踩到四个坑：
+1. 自动生成的 `import { existsSync } from 'node:fs'` 与 HEAD 段自带的那行重复 → `SyntaxError: Identifier 'existsSync' has already been declared`。
+2. 子模块把注释里出现的词（`inject`、`name`）当成真实引用，生成 `from './index.js'`，造成反向环。
+3. `restart.js` 用了 `execFileAsync` 却没 import `promisify` / `execFile`（原文件里它们在同文件顶部，切走后没人补）。
+4. `apply` 里读的 `activeRunner` 是 restart.js 的模块级 `let`，拆走后成了未定义（`ReferenceError: activeRunner is not defined`，`index.js:460`、`index.js:573`）。
+
+### Suggested Action
+拆完按这个顺序验：① `grep "from './index.js'" src/` 必须为空（有就是反向依赖，全是注释误判）；② 逐个子模块跑 `node --check`；③ 写脚本对比「原导出名集合」与「新 index.js 实际导出集合」，差集必须为空；④ 直接 `import('./index.js')` 打印 `Object.keys(m).length`，再跑完整测试。模块级 `let` 要么 `export let`（ESM live binding 能读到最新值），要么在 index 里留一个 getter 函数。
+
+### Metadata
+- Source: conversation
+- Pattern-Key: refactor.split_module
+- Recurrence-Count: 1
+- First-Seen: 2026-12-01
+- Last-Seen: 2026-12-01
+
+### Maintenance
+- Claim: 单文件模块拆分的安全边界是「导出面不变」，任何一次拆分都必须做导出集合差集校验，并单独检查模块级可变状态与内置模块 import
+- Scope: ESM 单文件模块按职责拆分，尤其带测试套件且测试直接 import 顶层文件的仓库
+- Authority: 本次 index.js → src/ 拆分实测（65 条测试全绿后确认）
+- Decay: reality / durable
+- Revalidate: 下次拆分前复查；若改用 AST 拆分工具（不靠行区间）可放宽注释误判那条
+- Validation: verified — 拆分后 65/65 通过，`import('./index.js')` 导出 56 个（原 55 + 内部 `sleep`）
+- Disposition: retain
+- Guidance: 可直接提升为项目规则「拆模块后先跑导出差集，再跑测试」
+
+---
+
+## [LRN-20261201-005] correction
+
+**Logged**: 2026-12-01
+**Priority**: high
+**Status**: resolved
+**Area**: backend
+
+### Summary
+`toPlain()` 的 fallback 分支对带环对象会无限递归——`JSON.stringify` 抛错后它又对 `Object.entries` 递归，环上没有任何终止条件；实测表现为**卡住不返回**（不是抛 RangeError）。
+
+### Details
+原实现：
+```js
+try { return JSON.parse(JSON.stringify(value)) }
+catch {
+  if (Array.isArray(value)) return value.map(item => toPlain(item)).filter(...)
+  if (typeof value === 'object') { for (const [key, item] of Object.entries(value)) ... }
+}
+```
+`ctx`、`agent` 这类对象几乎都带环。`node -e` 喂 `const a = {x:1}; a.self = a` 后进程 15 秒超时被杀（exit 124），不报错、不退出——排查时很容易误判成「插件挂了」。
+
+### Suggested Action
+递归 fallback 里带 `WeakSet` 记录已访问对象，重复出现就返回 `undefined`；`Object.entries` 和 getter 都要包 `try/catch`（getter 抛错会在 entries 阶段把异常带出去）。补一条回归测试：环对象洗出来是 `{x:1,name:'n'}`，不挂死。
+
+### Metadata
+- Source: conversation
+- Pattern-Key: bug.infinite_recursion
+- Recurrence-Count: 1
+- First-Seen: 2026-12-01
+- Last-Seen: 2026-12-01
+
+### Maintenance
+- Claim: 任何「序列化失败后手写递归降级」的兜底都必须自带环检测，否则兜底比原路径更危险
+- Scope: 所有 JSON 洗值 / 深拷贝 / 日志序列化工具函数
+- Authority: 本次 toPlain 实测（15s 超时被杀）
+- Decay: reality / durable
+- Revalidate: 新增任何递归降级逻辑时复查
+- Validation: verified — 修复后 `toPlain({x:1,name:'n',self:该对象})` 返回 `{x:1,name:'n'}`，`test/units.test.js` 覆盖
+- Disposition: retain
+- Guidance: 已修复并加测试；同类函数（deep clone / sanitize）以后都要先想环

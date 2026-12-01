@@ -40,16 +40,19 @@ dsh 重启后，上个进程里的会话对象全没了。DSH 的 agent 是**懒
 
 除了让模型调工具，Web 界面还有一处人肉可见、人肉可操作的入口：会话视图的标签栏里多一个 **重启续航**（`conversation.view` 槽位，`id=auto-resume`，`order=21`，排在 `session-view` 的 20 之后）。
 
-打开就是三块：
+打开从上到下是这几层，越往上越该先看：
 
 | 区域 | 显示什么 | 能做什么 |
 |---|---|---|
-| 顶部 | 本会话便条的状态徽标、单次启动最多唤醒几张家 / 便条有效期多少分钟 | 点「刷新」立刻重读 |
-| 本会话 | 计划原文、唤醒后自查的每一项、开始计时、**剩余有效期**（会随页面走） | 点「撤销便条」直接撤，不必让模型代劳 |
-| 重启 | 没排过：一句「点一下就在 N 秒后重启」+「现在重启」按钮；排过：**「N 秒后重启 dsh」每秒倒数** + unit 名 + 到点时间 | 「取消重启」（只停 timer）、「撤销便条」（连便条一起撤） |
-| 其它会话 | 每一个挂了便条的其他会话 id + 状态 + 计划摘要 | 同样可以一键撤销 |
+| 一行摘要 | 「上次重启 10:56:00 · 已运行 12m」，进程起来多久一眼可见 | — |
+| 状态卡（hero） | 三种形态互斥：① 有 timer 活着 → 42px 大号倒计时 + 进度条 + 是谁排的；② 本会话在等空闲 → 等待倒计时；③ 都没有 → 一句「当前没有排着的重启」 | 排了就能「取消重启」；没排就给主按钮「N 秒后重启 dsh」，有别的会话在忙时再加一个「等空闲后重启」 |
+| 本会话便条 | 计划原文、唤醒后自查的每一项、开始计时、**剩余有效期**（随页面走） | 点「撤销便条」直接撤，不必让模型代劳 |
+| 正在忙（默认折叠） | 除自己以外还在跑轮次、或终端里还有活的会话 id 与原因 | — |
+| 其它会话便条（默认折叠） | 每一个挂了便条的其他会话 id + 状态 + 计划摘要 | 同样可以一键撤销 |
+| 最近记录（默认折叠） | 审计流倒序 12 条：排重启、取消、等待超时、唤醒跳过… | — |
 
-- 数据来自四条 Host 路由，客户端每 4 秒轮询一次（倒计时每秒走）：`GET /api/auto-resume.state` 返回 `{entries, config, restartUnits, restarts}`，`POST /api/auto-resume.disarm` 收 `{sessionId}`，`POST /api/auto-resume.restart` 收 `{sessionId, delaySeconds}`，`POST /api/auto-resume.cancel` 收 `{sessionId}`。
+- 数据来自四条 Host 路由，客户端每 4 秒轮询一次（倒计时每秒在本地重算）：`GET /api/auto-resume.state` 返回 `{entries, config, restartUnits, restarts, busy, waits, audit, bootAt, uptimeSeconds}`，`POST /api/auto-resume.disarm` 收 `{sessionId}`，`POST /api/auto-resume.restart` 收 `{sessionId, delaySeconds}`，`POST /api/auto-resume.cancel` 收 `{sessionId}`。
+- `bootAt` / `uptimeSeconds` 由 `src/routes.js` 用 `process.uptime()` 反推，专供顶部那行「已运行多久」；`audit` 是 `readAudit(stateDir, 20)` 的最近切片，前端只取前 12 条渲染。
 - 两条路由只在有 `connection` 服务的 Web profile 下注册；headless / TUI 里 `ctx.inject(['connection'])` 不成立，插件照常跑，只是没有界面。
 - 写有两处：撤销与重启。界面**不能**替你 arm——写计划需要上下文，那件事留给模型；「现在重启」按钮只排 timer，不写便条，所以按它之前先让模型把便条写好。
 - 状态徽标和工具 `status` 完全同源（都来自 `snapshot()` / `listStates()`），不会出现「界面说挂着、工具说没有」。
@@ -279,8 +282,8 @@ await ctx.sessions.flush(resolved.agent.session)
 ## 测试
 
 ```bash
-node --test test.mjs   # 40 个用例
-node smoke.mjs         # 假 ctx 端到端
+npm test               # client 静态自检 + 65 条流程测试 + 9 条纯函数单测
+npm run smoke          # 假 ctx 端到端
 ```
 
 并发相关的用例是真实跑出来的，不是断言出来的：容量上限那条断言 `woken` 严格等于 `['s0','s1','s2']`，锁那条断言 `called === 0`。
