@@ -455,11 +455,13 @@ window.__ModuleLoader__.load({
         zIndex: 2147483000,
         display: 'flex',
         flexDirection: 'column',
-        gap: 8,
+        alignItems: 'center',
+        gap: 6,
       },
       glowTitle: {
         fontSize: 12,
         letterSpacing: '.02em',
+        textAlign: 'center',
         color: 'var(--dsw-alias-state-warn-label, #e8b339)',
       },
       glowClock: {
@@ -467,6 +469,7 @@ window.__ModuleLoader__.load({
         lineHeight: 1.1,
         fontWeight: 600,
         fontVariantNumeric: 'tabular-nums',
+        textAlign: 'center',
         color: 'var(--dsw-alias-label-primary, #f2f2f2)',
       },
       glowAura: {
@@ -487,7 +490,6 @@ window.__ModuleLoader__.load({
         borderRadius: 14,
         padding: 2,
         pointerEvents: 'none',
-        transition: 'background .9s linear',
         WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
         WebkitMaskComposite: 'xor',
         maskComposite: 'exclude',
@@ -495,7 +497,7 @@ window.__ModuleLoader__.load({
       glowFoot: {
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'space-between',
+        justifyContent: 'center',
         gap: 10,
         fontSize: 11.5,
         color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,.85))',
@@ -1316,7 +1318,7 @@ window.__ModuleLoader__.load({
       const anchorRef = React.useRef(null)
       const [box, setBox] = React.useState(lastPulseBox)
       React.useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 1000)
+        const timer = setInterval(() => setNow(Date.now()), 100)
         return () => clearInterval(timer)
       }, [])
       React.useLayoutEffect(() => {
@@ -1354,12 +1356,13 @@ window.__ModuleLoader__.load({
         ?? restarts.find(item => typeof item.at === 'string' && Date.parse(item.at) > now)
       if (live === undefined) return null
       const at = Date.parse(live.at)
-      const left = Number.isFinite(at) ? Math.max(0, Math.round((at - now) / 1000)) : 0
+      const leftMs = Number.isFinite(at) ? Math.max(0, at - now) : 0
+      const left = Math.round(leftMs / 1000)
       const total = Number.isFinite(Number(live.seconds)) && Number(live.seconds) > 0 ? Number(live.seconds) : 45
-      const ratio = Math.max(0, Math.min(1, left / total))
+      const ratio = Math.max(0, Math.min(1, leftMs / (total * 1000)))
       const unit = String(live.unit ?? live.at ?? 'restart')
       const hue = Math.round(140 * ratio)
-      const deg = Math.round(ratio * 360)
+      const deg = (ratio * 360).toFixed(2)
       const ring = `conic-gradient(from -90deg, hsl(${hue} 85% 55%) ${deg}deg, transparent ${deg}deg)`
       const cancel = () => {
         void fetch(CANCEL_ROUTE, {
@@ -1380,7 +1383,6 @@ window.__ModuleLoader__.load({
         h('span', { style: styles.glowTitle }, t('pulse.pending')),
         h('span', { style: styles.glowClock }, countdownOf(left)),
         h('div', { style: styles.glowFoot },
-          h('span', null, t('pulse.left', { time: countdownOf(left) })),
           h('span', { style: { display: 'flex', gap: 12 } },
             h('button', { type: 'button', style: styles.glowLink, onClick: cancel }, t('pulse.cancel')),
             h('button', { type: 'button', style: styles.glowLink, onClick: () => setMuted(unit) }, t('pulse.dismiss')))))
