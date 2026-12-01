@@ -40,16 +40,19 @@ Queue order is by `armedAt` ascending — the oldest note is the most impatient.
 
 Beyond the tool call, the Web UI has a hands-on entry: an **Auto Resume** tab in the conversation view (`conversation.view` slot, `id=auto-resume`, `order=21`, right after `session-view` at 20).
 
+There is also an entry that needs no tab switch: the `conversation.session.header.utilities` slot (`id=auto-resume-pulse`, `order=12`). It draws nothing until a restart is scheduled; then a 300×140 card floats at the top of the transcript with `dsh is about to restart`, a 34px countdown, a progress bar, and `Cancel restart` / `Hide`. Hiding it collapses to a pill in the header that keeps ticking. The card and the tab share one 4-second poll (`snapshotHub`), so extra slot instances do not add requests.
+
 | Area | Shows | Can do |
 |---|---|---|
 | Summary line | "Last restart 10:56:00 · up 12m" — how long this process has been running | — |
-| Status card (hero) | three mutually exclusive shapes: ① a live timer → 42px countdown, progress bar, who scheduled it; ② this session is waiting for idle → wait countdown; ③ neither → "no restart is scheduled" | "Cancel restart" when one is scheduled; otherwise a primary "Restart dsh in Ns" button, plus "wait for idle" when other sessions are busy |
+| Status card (hero) | three mutually exclusive shapes: ① a live timer → 42px countdown ticking every second, progress bar, who scheduled it; ② this session is waiting for idle → wait countdown; ③ neither → "no restart is scheduled" | "Cancel restart" when one is scheduled; otherwise a primary "Restart dsh in Ns" button, plus "wait for idle" when other sessions are busy |
 | This session | the plan text, every self-check, when the clock started, **remaining validity** | "Disarm" revokes it without asking the model |
 | Busy (folded) | sessions other than this one still running a turn or holding a terminal | — |
 | Other sessions (folded) | each other session with a note, its status and plan summary | one-click disarm as well |
 | Recent activity (folded) | the last 12 audit entries: scheduled, cancelled, wait timeout, skipped wake-ups | — |
 
 - Four Host routes feed it, polled every 4 seconds (the countdown recomputes locally every second): `GET /api/auto-resume.state` -> `{entries, config, restartUnits, restarts, busy, waits, audit, bootAt, uptimeSeconds}`, `POST /api/auto-resume.disarm|restart|cancel` -> `{sessionId[, delaySeconds]}`.
+- The countdown does not wait for the server: scheduling returns `{ok, at, unit, seconds}` and the panel starts its own clock immediately, covering the up-to-4-second polling gap; it clears on expiry or cancel.
 - `bootAt` / `uptimeSeconds` are derived in `src/routes.js` from `process.uptime()` and only feed the "up 12m" line; `audit` is `readAudit(stateDir, 20)`, of which the panel renders the newest 12.
 - The routes are registered only when a `connection` service exists (Web profile). Under headless/TUI `ctx.inject(['connection'])` never fires; the plugin runs unchanged, just without a panel.
 - Two writes: disarm and restart. The panel deliberately cannot arm on your behalf: writing a plan needs the conversation's context, which is the model's job. "Restart now" only schedules the timer; it does not write a note, so have the model arm first.

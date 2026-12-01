@@ -22,8 +22,8 @@
  *   - 打扰已活跃的 → ctx.agents.get(sid) 已存在说明主人已经打开了，跳过。
  */
 
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { DEFAULTS, DEFAULT_CHECKS, LOCK_NAME, appendAudit, auditFile, complain, defaultLegacyPath, defaultStateDir, disarmBySession, listStates, makeId, migrateLegacy, normalizeConfig, readAudit, readRestartMarks, readState, readWaits, restartMarkFile, say, serviceOf, shouldResume, snapshot, stateFile, waitFile, writeState, writeStateTo } from './src/state.js'
 import { activeRunner, ageSince, busySessions, cancelRestart, clampSeconds, describeBusy, guardVerdict, listRestartUnits, probeBusy, restartArgv, restartUnitName, scheduleRestart, setRestartRunner, startRestartWait, stopAllWaits, stopRestartWait, toPlain } from './src/restart.js'
 import { EXPIRY_WARN_RATIO, registerExpiryWarning, registerRoutes } from './src/routes.js'
@@ -165,6 +165,22 @@ export async function deliverWake({ ctx, cfg }, state) {
 }
 
 /**
+ * 把用过的便条挪进同目录的 done/ 子目录。readStates 只扫顶层，等于从列表里
+ * 销毁，但文件还留着，事后能翻；挪不动也不影响，便条已经写了 skipped。
+ * @param file 便条文件路径
+ */
+export function retireNote(file) {
+  if (typeof file !== 'string' || file === '') return
+  try {
+    const doneDir = join(dirname(file), 'done')
+    mkdirSync(doneDir, { recursive: true })
+    renameSync(file, join(doneDir, basename(file)))
+  } catch {
+    // 已经在 done/ 或者被并发删掉了，都当收工处理
+  }
+}
+
+/**
  * 唤醒一张便条，带重试。成功写 resumedAt，失败写 lastError。
  * @param deps 依赖注入
  * @param state 便条（带 file）
@@ -185,10 +201,14 @@ export async function wakeOne({ ctx, cfg, logger }, state) {
           resumedAt: nowIso,
           armedAt: nowIso,
           wakeCount: (Number.isInteger(state.wakeCount) ? state.wakeCount : 0) + 1,
+          // 一次性便条：唤醒即收工，不再续守，也不再被下一次重启拉活。
+          skipped: cfg.rearmAfterWake === true ? undefined : 'resumed',
           attempts,
           lastError: undefined,
         })
         say(`已唤醒会话 ${state.sessionId}`)
+        // 一次性便条：唤醒即收工，挪进 done/ 不再被下一次重启认领。
+        if (cfg.rearmAfterWake !== true) retireNote(state.file)
         return true
       }
       lastError = result.error ?? 'deliverWake failed'
@@ -549,7 +569,7 @@ export function apply(ctx, rawConfig) {
             action: 'restart',
             sessionId: callerId,
             result: 'blocked',
-            detail: `${describeBusy(busy)}（探到 ${busy.probed ?? 0} 个 agent）`,
+            detail: `${describeBusy(busy)}（探到 ${busy.probed ?? 0} 个 agent${busy.skippedSubagents ? `，其中 ${busy.skippedSubagents} 个是子代理已排除` : ''}）`,
           })
           return {
             ok: false,

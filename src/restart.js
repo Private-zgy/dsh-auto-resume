@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { appendAudit, readRestartMarks, restartMarkFile, say, serviceOf, waitFile, writeState } from './state.js'
+import { appendAudit, readAudit, readRestartMarks, restartMarkFile, say, serviceOf, waitFile, writeState } from './state.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -126,6 +126,31 @@ export async function listRestartUnits(cfg, run = activeRunner) {
 }
 
 /**
+ * 最近排过重启的时刻，按时间倒序。
+ * 光看 `restart.json` 不够：重启执行完之后，被唤醒的会话若调过一次 cancel，
+ * 记账就被 rmSync 掉了（cancel 不写审计），冷却会读到空、直接放行——
+ * 2026-12-01 11:50 / 11:53 那两次三分钟内连排就是这么来的。
+ * `audit.log` 只追加不删，用它兜底。
+ * @param stateDir 便条目录
+ */
+export function recentRestartStamps(stateDir) {
+  const stamps = []
+  for (const mark of readRestartMarks(stateDir)) {
+    const at = mark.scheduledAt || mark.at
+    if (typeof at === 'string' && at !== '') {
+      stamps.push({ at, sessionId: mark.sessionId ?? '', unit: mark.unit ?? '' })
+    }
+  }
+  for (const row of readAudit(stateDir, 100)) {
+    if (row.action !== 'restart') continue
+    if (typeof row.ts !== 'string' || row.ts === '') continue
+    if (typeof row.result === 'string' && row.result !== 'scheduled' && row.result !== 'forced') continue
+    stamps.push({ at: row.ts, sessionId: row.sessionId ?? '', unit: '' })
+  }
+  return stamps.sort((a, b) => String(b.at).localeCompare(String(a.at)))
+}
+
+/**
  * 排一次延迟重启：`systemd-run --on-active=N` 起个一次性 timer，
  * 到点执行 `systemctl restart dsh.service`。故意留 N 秒（默认 45）给主人反悔，
  * 也给当前这轮回复一点时间落地。
@@ -165,11 +190,9 @@ export async function scheduleRestart(cfg, run, options) {
 
   // 冷却：刚重启过就不要再排，免得两个会话把 dsh 反复重启。
   if (options?.force !== true && cfg.minRestartMinutes > 0) {
-    const last = readRestartMarks(options?.stateDir ?? '')
-      .filter(mark => typeof mark.at === 'string')
-      .sort((a, b) => String(b.scheduledAt || b.at).localeCompare(String(a.scheduledAt || a.at)))[0]
+    const last = recentRestartStamps(options?.stateDir ?? '')[0]
     if (last !== undefined) {
-      const ageMs = ageSince(last.scheduledAt || last.at)
+      const ageMs = ageSince(last.at)
       const coolMs = cfg.minRestartMinutes * 60_000
       if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < coolMs) {
         return {
@@ -187,11 +210,10 @@ export async function scheduleRestart(cfg, run, options) {
 
   // 同会话限流：一个会话反复排重启最烦人，它自己更该被限。
   if (options?.force !== true && cfg.sameSessionRestartMinutes > 0) {
-    const mine = readRestartMarks(options?.stateDir ?? '')
-      .filter(mark => mark.sessionId === sessionId && typeof mark.at === 'string')
-      .sort((a, b) => String(b.scheduledAt || b.at).localeCompare(String(a.scheduledAt || a.at)))[0]
+    const mine = recentRestartStamps(options?.stateDir ?? '')
+      .find(stamp => stamp.sessionId === sessionId)
     if (mine !== undefined) {
-      const ageMs = ageSince(mine.scheduledAt || mine.at)
+      const ageMs = ageSince(mine.at)
       const coolMs = cfg.sameSessionRestartMinutes * 60_000
       if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < coolMs) {
         return {
@@ -392,10 +414,19 @@ export function probeBusy(ctx, exceptId) {
     agents = []
   }
   out.probed = agents.length
+  let skippedSubagents = 0
   for (const agent of agents) {
     const session = agent?.session ?? agent
     const id = session?.id
     if (typeof id !== 'string' || id === '' || id === exceptId) continue
+    // 子代理是挂在某个会话底下的（meta.parentSession / origin === 'subagent'），
+    // 重启时跟着父会话一起没，不该单独算一个"会被掐断的会话"。不排掉它们，
+    // 一个会话带六个子代理就会显示"有 6 个会话正在忙"。
+    const meta = session?.meta
+    if (meta !== undefined && (meta.origin === 'subagent' || meta.parentSession !== undefined)) {
+      skippedSubagents += 1
+      continue
+    }
     const reasons = []
     let since = 0
     try {
@@ -434,6 +465,7 @@ export function probeBusy(ctx, exceptId) {
       since: Number.isFinite(since) ? since : 0,
     })
   }
+  out.skippedSubagents = skippedSubagents
   return out
 }
 

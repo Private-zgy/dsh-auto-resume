@@ -21,6 +21,14 @@ window.__ModuleLoader__.load({
     const WAIT_ROUTE = '/api/auto-resume.wait'
     const POLL_MS = 4000
 
+    /** 宿主若暴露 react-dom，就用 portal 把浮层挂到 body，摆脱 header 的层叠上下文。 */
+    let createPortal
+    try {
+      createPortal = require('react-dom').createPortal
+    } catch {
+      createPortal = undefined
+    }
+
     const zh = {
       'view.label': '重启续航',
       'section.mine': '本会话',
@@ -76,6 +84,10 @@ window.__ModuleLoader__.load({
       'chip.restarting': '{left} 秒后重启',
       'chip.waiting': '等 {count} 个会话空下来',
       'chip.armed': '{count} 张便条待唤醒',
+      'pulse.pending': 'dsh 即将重启',
+      'pulse.left': '还有 {time}',
+      'pulse.cancel': '取消重启',
+      'pulse.dismiss': '收起',
       'wake.tag': '插件投递',
       'wake.plan': '重启前留下的计划',
       'wake.checks': '唤醒后先自查',
@@ -87,7 +99,7 @@ window.__ModuleLoader__.load({
       'hero.owner': '由会话 {id} 排的，任何会话都能取消',
       'hero.at': '{time} 执行',
       'hero.boot': '上次重启 {time} · 已运行 {uptime}',
-      'action.restartAfter': '{seconds} 秒后重启 dsh',
+      'action.restartAfter': '重启 dsh',
       'fold.busy': '正在忙的会话',
       'fold.others': '其它会话的便条',
       'fold.audit': '最近记录',
@@ -153,6 +165,10 @@ window.__ModuleLoader__.load({
       'chip.restarting': 'restart in {left}s',
       'chip.waiting': 'waiting on {count} session(s)',
       'chip.armed': '{count} note(s) armed',
+      'pulse.pending': 'dsh is about to restart',
+      'pulse.left': '{time} left',
+      'pulse.cancel': 'Cancel restart',
+      'pulse.dismiss': 'Hide',
       'wake.tag': 'delivered by plugin',
       'wake.plan': 'Plan left before the restart',
       'wake.checks': 'Self-check first',
@@ -164,7 +180,7 @@ window.__ModuleLoader__.load({
       'hero.owner': 'Scheduled by session {id}; any session can cancel',
       'hero.at': 'fires at {time}',
       'hero.boot': 'Last restart {time} · up {uptime}',
-      'action.restartAfter': 'Restart dsh in {seconds}s',
+      'action.restartAfter': 'Restart dsh',
       'fold.busy': 'Busy sessions',
       'fold.others': 'Notes from other sessions',
       'fold.audit': 'Recent activity',
@@ -400,6 +416,99 @@ window.__ModuleLoader__.load({
         fontVariantNumeric: 'tabular-nums',
         fontFamily: 'var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
       },
+      anchor: {
+        display: 'inline-block',
+        width: 0,
+        height: 0,
+        overflow: 'hidden',
+        pointerEvents: 'none',
+      },
+      pulse: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '3px 10px',
+        borderRadius: 999,
+        fontSize: 11.5,
+        lineHeight: 1.45,
+        whiteSpace: 'nowrap',
+        color: 'var(--dsw-alias-state-warn-label, #e8b339)',
+        background: 'rgba(232,179,57,.10)',
+        border: '1px solid rgba(232,179,57,.32)',
+        userSelect: 'none',
+      },
+      pulseClock: {
+        fontVariantNumeric: 'tabular-nums',
+        fontWeight: 600,
+      },
+      glow: {
+        position: 'fixed',
+        top: 92,
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: 300,
+        padding: '14px 16px 12px',
+        borderRadius: 14,
+        background: 'var(--dsw-alias-bg-layer-2, #1b1b1e)',
+        border: '1px solid rgba(127,127,127,.18)',
+        boxShadow: '0 18px 48px rgba(0,0,0,.42)',
+        zIndex: 2147483000,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+      },
+      glowTitle: {
+        fontSize: 12,
+        letterSpacing: '.02em',
+        color: 'var(--dsw-alias-state-warn-label, #e8b339)',
+      },
+      glowClock: {
+        fontSize: 34,
+        lineHeight: 1.1,
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums',
+        color: 'var(--dsw-alias-label-primary, #f2f2f2)',
+      },
+      glowAura: {
+        position: 'absolute',
+        inset: 0,
+        borderRadius: 14,
+        padding: 3,
+        filter: 'blur(7px)',
+        opacity: 0.7,
+        pointerEvents: 'none',
+        WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+        WebkitMaskComposite: 'xor',
+        maskComposite: 'exclude',
+      },
+      glowRing: {
+        position: 'absolute',
+        inset: 0,
+        borderRadius: 14,
+        padding: 2,
+        pointerEvents: 'none',
+        transition: 'background .9s linear',
+        WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+        WebkitMaskComposite: 'xor',
+        maskComposite: 'exclude',
+      },
+      glowFoot: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+        fontSize: 11.5,
+        color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,.85))',
+      },
+      glowLink: {
+        appearance: 'none',
+        border: 'none',
+        background: 'transparent',
+        padding: 0,
+        font: 'inherit',
+        color: 'var(--dsw-alias-state-warn-label, #e8b339)',
+        cursor: 'pointer',
+      },
     }
 
     /** 把 ISO 时间变成「3 小时 12 分」这种剩余量。 */
@@ -501,37 +610,71 @@ window.__ModuleLoader__.load({
         open ? h('div', { style: styles.foldBody }, children) : null)
     }
 
+    // 快照单例：标签页和会话里的卡片共用一条轮询，免得每个插槽实例各开一份。
+    const snapshotHub = {
+      data: undefined,
+      error: undefined,
+      listeners: new Set(),
+      timer: undefined,
+      controller: undefined,
+      publish() {
+        for (const listener of this.listeners) listener()
+      },
+      start() {
+        if (this.controller !== undefined) return
+        const controller = new AbortController()
+        this.controller = controller
+        const load = async () => {
+          try {
+            const response = await fetch(STATE_ROUTE, { signal: controller.signal, headers: { accept: 'application/json' } })
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            this.data = await response.json()
+            this.error = undefined
+          } catch (failure) {
+            if (controller.signal.aborted) return
+            this.error = failure instanceof Error ? failure.message : String(failure)
+          }
+          this.publish()
+          this.timer = setTimeout(load, POLL_MS)
+        }
+        void load()
+      },
+      refresh() {
+        clearTimeout(this.timer)
+        this.timer = undefined
+        if (this.controller !== undefined) {
+          this.controller.abort()
+          this.controller = undefined
+        }
+        this.start()
+      },
+      subscribe(listener) {
+        this.listeners.add(listener)
+        this.start()
+        return () => {
+          this.listeners.delete(listener)
+          if (this.listeners.size === 0) {
+            if (this.controller !== undefined) this.controller.abort()
+            this.controller = undefined
+            clearTimeout(this.timer)
+            this.timer = undefined
+          }
+        }
+      },
+    }
+
     /**
-     * 轮询便条快照。返回 {data, error, reload}。
+     * 轮询便条快照（全页共用一份轮询）。返回 {data, error, reload}。
      * @returns 快照状态
      */
     function useSnapshot() {
-      const [data, setData] = React.useState(undefined)
-      const [error, setError] = React.useState(undefined)
-      const [tick, setTick] = React.useState(0)
-      React.useEffect(() => {
-        const lifetime = new AbortController()
-        let timer
-        const load = async () => {
-          try {
-            const response = await fetch(STATE_ROUTE, { signal: lifetime.signal, headers: { accept: 'application/json' } })
-            if (!response.ok) throw new Error(`HTTP ${response.status}`)
-            const body = await response.json()
-            setData(body)
-            setError(undefined)
-          } catch (failure) {
-            if (lifetime.signal.aborted) return
-            setError(failure instanceof Error ? failure.message : String(failure))
-          }
-          timer = setTimeout(load, POLL_MS)
-        }
-        void load()
-        return () => {
-          lifetime.abort()
-          if (timer !== undefined) clearTimeout(timer)
-        }
-      }, [tick])
-      return { data, error, reload: () => setTick(value => value + 1) }
+      const [, bump] = React.useState(0)
+      React.useEffect(() => snapshotHub.subscribe(() => bump(value => value + 1)), [])
+      return {
+        data: snapshotHub.data,
+        error: snapshotHub.error,
+        reload: () => snapshotHub.refresh(),
+      }
     }
 
     /** 一张便条的详情卡。字段压到三行，按钮只留一个。 */
@@ -1136,6 +1279,117 @@ window.__ModuleLoader__.load({
      * 兜底渲染器：dock 没接管时（非 Web 端、或宿主没给 useChat）显示一行灰字，
      * 点开才展开计划与自查项。它不再画卡片，避免和宿主气泡叠成双层背景。
      */
+    /**
+     * 会话头部常驻的倒计时。没排重启时什么都不画；一旦排上，就在会话流顶部
+     * 浮一张卡片，任何会话都看得见，不用切到「重启续航」标签页。
+     * @param props 插槽 props（可能有 t）
+     * @returns React 元素
+     */
+    /** 找内容区（右侧会话区）的矩形：左边有偏移、宽度小于视口的那个大容器。 */
+    function contentBox() {
+      const viewport = document.documentElement.clientWidth
+      let best = null
+      const walk = (node, depth) => {
+        if (node === null || node === undefined || depth > 6) return
+        const children = Array.from(node.children ?? [])
+        for (const child of children) {
+          const rect = child.getBoundingClientRect()
+          if (rect.width < 200 || rect.height < 100) continue
+          if (rect.left > 4 && rect.width < viewport - 40) {
+            if (best === null || rect.width > best.width) best = rect
+          }
+          if (rect.width > viewport * 0.4) walk(child, depth + 1)
+        }
+      }
+      walk(document.body, 0)
+      return best
+    }
+
+    /** 上一次量到的位置：切会话时先用它开局，免得卡片从默认位置闪一下。 */
+    let lastPulseBox
+
+    function RestartPulse(props) {
+      const t = typeof props?.t === 'function' ? props.t : activeT
+      const { data } = useSnapshot()
+      const [now, setNow] = React.useState(() => Date.now())
+      const [muted, setMuted] = React.useState(undefined)
+      const anchorRef = React.useRef(null)
+      const [box, setBox] = React.useState(lastPulseBox)
+      React.useEffect(() => {
+        const timer = setInterval(() => setNow(Date.now()), 1000)
+        return () => clearInterval(timer)
+      }, [])
+      React.useLayoutEffect(() => {
+        const measure = () => {
+          const el = anchorRef.current
+          const self = el !== null && el !== undefined ? el.getBoundingClientRect() : null
+          const viewport = document.documentElement.clientWidth
+          const rect = contentBox()
+          const usable = rect !== null && rect !== undefined && rect.width > 200
+          const width = usable ? rect.width : viewport
+          const left = usable ? rect.left : 0
+          let top = 92
+          if (usable && Number.isFinite(rect.top)) top = rect.top + 10
+          else if (self !== null && self.bottom > 0) top = self.bottom + 10
+          const next = { x: Math.round(left + width / 2), y: Math.round(top) }
+          lastPulseBox = next
+          setBox(next)
+        }
+        measure()
+        const raf = window.requestAnimationFrame(measure)
+        const settle = window.setTimeout(measure, 300)
+        window.addEventListener('resize', measure)
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+        if (observer !== null) observer.observe(document.body)
+        return () => {
+          window.cancelAnimationFrame(raf)
+          window.clearTimeout(settle)
+          window.removeEventListener('resize', measure)
+          if (observer !== null) observer.disconnect()
+        }
+      }, [])
+      if (data === undefined) return null
+      const restarts = Array.isArray(data.restarts) ? data.restarts : []
+      const live = restarts.find(item => item.live === true)
+        ?? restarts.find(item => typeof item.at === 'string' && Date.parse(item.at) > now)
+      if (live === undefined) return null
+      const at = Date.parse(live.at)
+      const left = Number.isFinite(at) ? Math.max(0, Math.round((at - now) / 1000)) : 0
+      const total = Number.isFinite(Number(live.seconds)) && Number(live.seconds) > 0 ? Number(live.seconds) : 45
+      const ratio = Math.max(0, Math.min(1, left / total))
+      const unit = String(live.unit ?? live.at ?? 'restart')
+      const hue = Math.round(140 * ratio)
+      const deg = Math.round(ratio * 360)
+      const ring = `conic-gradient(from -90deg, hsl(${hue} 85% 55%) ${deg}deg, transparent ${deg}deg)`
+      const cancel = () => {
+        void fetch(CANCEL_ROUTE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId: live.sessionId }),
+        })
+      }
+      const anchor = h('span', { ref: anchorRef, 'aria-hidden': 'true', style: styles.anchor })
+      const place = box === undefined ? styles.glow : { ...styles.glow, left: box.x, top: box.y }
+      const overlay = muted === unit
+        ? h('span', { style: styles.pulse, title: t('pulse.pending') },
+            h('span', null, t('pulse.pending')),
+            h('span', { style: styles.pulseClock }, countdownOf(left)))
+        : h('div', { style: place },
+        h('div', { style: { ...styles.glowAura, background: ring } }),
+        h('div', { style: { ...styles.glowRing, background: ring } }),
+        h('span', { style: styles.glowTitle }, t('pulse.pending')),
+        h('span', { style: styles.glowClock }, countdownOf(left)),
+        h('div', { style: styles.glowFoot },
+          h('span', null, t('pulse.left', { time: countdownOf(left) })),
+          h('span', { style: { display: 'flex', gap: 12 } },
+            h('button', { type: 'button', style: styles.glowLink, onClick: cancel }, t('pulse.cancel')),
+            h('button', { type: 'button', style: styles.glowLink, onClick: () => setMuted(unit) }, t('pulse.dismiss')))))
+      const floating = typeof createPortal === 'function' && typeof document !== 'undefined'
+        ? createPortal(overlay, document.body)
+        : overlay
+      return h(React.Fragment, null, anchor, floating)
+    }
+
     function WakeNotice(props) {
       const { raw, t } = props
       const parsed = parseWake(raw)
@@ -1182,6 +1436,8 @@ window.__ModuleLoader__.load({
       const { data, error, reload } = useSnapshot()
       const [busy, setBusy] = React.useState(false)
       const [notice, setNotice] = React.useState(undefined)
+      // 点完「重启 dsh」到服务端把 timer 列出来之间有几秒空窗，这段倒计时靠它撑着。
+      const [pending, setPending] = React.useState(undefined)
       const [now, setNow] = React.useState(Date.now())
 
       // 秒级 tick：倒计时要动，不能等 30 秒才刷一次。
@@ -1224,22 +1480,35 @@ window.__ModuleLoader__.load({
               ? `失败：${payload.reason ?? payload.error ?? '未知原因'}`
               : undefined)
           reload()
+          return payload
         } catch (failure) {
           setNotice(`请求失败：${failure instanceof Error ? failure.message : String(failure)}`)
+          return undefined
         } finally {
           setBusy(false)
         }
       }, [reload])
 
-      const scheduleRestart = React.useCallback(() => {
-        void post(RESTART_ROUTE, {
+      const scheduleRestart = React.useCallback(async () => {
+        const payload = await post(RESTART_ROUTE, {
           sessionId,
           delaySeconds: config !== undefined ? config.restartDelaySeconds : 45,
         })
+        // 排上之后立刻在本地起倒计时：不等下一轮轮询（最长 4 秒），
+        // 否则按钮点下去像没反应，主人会以为又是个死数字。
+        if (payload !== undefined && payload.ok === true && typeof payload.at === 'string') {
+          setPending({
+            sessionId,
+            unit: payload.unit,
+            at: payload.at,
+            seconds: typeof payload.seconds === 'number' ? payload.seconds : 45,
+          })
+        }
       }, [post, sessionId, config])
 
-      const cancelRestart = React.useCallback(() => {
-        void post(CANCEL_ROUTE, { sessionId })
+      const cancelRestart = React.useCallback(async () => {
+        setPending(undefined)
+        await post(CANCEL_ROUTE, { sessionId })
       }, [post, sessionId])
 
       const waitRestart = React.useCallback(() => {
@@ -1254,7 +1523,15 @@ window.__ModuleLoader__.load({
 
       const restarts = data !== undefined && Array.isArray(data.restarts) ? data.restarts : []
       // 重启是全局的：一台机器同时只有一次排着的，先到先得。
-      const liveTimer = restarts.find(item => item.live === true)
+      // 先认 systemd 说的 live；systemd 一时没列出来（或 timer 刚起还没进 list-units），
+      // 就退回插件自己写的那份记账——只要 at 还没到，它就是真的还没执行。
+      const scheduledTimer = restarts.find(item => item.live === true)
+        ?? restarts.find(item => typeof item.at === 'string' && Date.parse(item.at) > now)
+      const liveTimer = scheduledTimer !== undefined
+        ? scheduledTimer
+        : pending !== undefined && Date.parse(pending.at) > now
+          ? pending
+          : undefined
       const myRestart = restarts.find(item => item.sessionId === sessionId)
       const busyList = data !== undefined && Array.isArray(data.busy) ? data.busy : []
       const waits = data !== undefined && Array.isArray(data.waits) ? data.waits : []
@@ -1428,6 +1705,13 @@ window.__ModuleLoader__.load({
 
         // 唤醒消息原本是一条折叠的 notice；认领之后交给 dock 换成灰色胶囊。
         ctx.effect(() => ctx.uiConversation.userText.register(createWakeRule()), 'auto-resume: wake rule')
+        // 会话头部常驻倒计时：不切标签页也能看见「什么时候重启」。
+        ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+          name: 'conversation.session.header.utilities',
+          id: 'auto-resume-pulse',
+          order: 12,
+          locale: NS,
+        }, RestartPulse))
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock',
           id: 'auto-resume-chip',

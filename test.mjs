@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdtempSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 const mod = await import('./index.js')
 const t = mod.testing
@@ -71,15 +71,15 @@ test('该不该唤醒：已唤醒 / 已撤销 / 过期都跳过', () => {
   const now = Date.parse('2026-11-30T12:00:00Z')
   const base = { sessionId: 's1', note: '', checks: [], armedAt: '2026-11-30T11:59:00Z', attempts: 0 }
   assert.equal(t.shouldResume(base, cfg, now).resume, true)
-  // 默认续条：唤醒过的便条还能再被叫醒（不然下一次重启就静默了）
-  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T11:59:30Z' }, cfg, now).reason, 'rearmed')
-  // 关掉续条才是老的一次性语义
-  const once = { ...cfg, rearmAfterWake: false }
-  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T11:59:30Z' }, once, now).reason, 'already-resumed')
+  // 默认一次性：唤醒过的便条不再叫醒，免得已结束的会话被反复拉活
+  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T11:59:30Z' }, cfg, now).reason, 'already-resumed')
+  // 显式打开续条才会再叫醒
+  const rearm = { ...cfg, rearmAfterWake: true }
+  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T11:59:30Z' }, rearm, now).reason, 'rearmed')
   // 续条有次数上限，防止几周前的会话被无限拉活
-  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T11:59:30Z', wakeCount: cfg.maxWakePerNote }, cfg, now).reason, 'max-wakes')
+  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T11:59:30Z', wakeCount: cfg.maxWakePerNote }, rearm, now).reason, 'max-wakes')
   // 上次唤醒太久远也算过期
-  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T08:00:00Z' }, { ...cfg, staleMinutes: 60 }, now).reason, 'stale')
+  assert.equal(t.shouldResume({ ...base, resumedAt: '2026-11-30T08:00:00Z' }, { ...rearm, staleMinutes: 60 }, now).reason, 'stale')
   assert.equal(t.shouldResume({ ...base, skipped: 'disarmed' }, cfg, now).reason, 'skipped')
   const tight = { ...cfg, staleMinutes: 60 }
   assert.equal(t.shouldResume({ ...base, armedAt: '2026-11-30T10:00:00Z' }, tight, now).reason, 'stale')
@@ -194,7 +194,7 @@ test('启动唤醒：投递成功后续条，下一次重启仍然会投递', as
     controller: { resolveAgent: async () => ({ agent: { session: { id: 'sess-9' }, followup: () => { followed += 1 } } }) },
     sessions: { flush: async () => true },
   })
-  const cfg = t.normalizeConfig({ delaySeconds: 0 })
+  const cfg = t.normalizeConfig({ delaySeconds: 0, rearmAfterWake: true })
   const cancel = t.armBootResume({ ctx, cfg, logger: ctx.logger }, p)
   assert.equal(typeof cancel, 'function')
   await new Promise(resolve => setTimeout(resolve, 30))
@@ -346,7 +346,7 @@ test('会话已在内存：照样投递唤醒，不做 already-active 跳过', a
   services.set('sessions', { flush: async () => {} })
   services.set('agents', { get: id => (id === 'live' ? { session: { id } } : undefined) })
   ctx.get = key => services.get(key)
-  t.runBootWakes({ ctx, cfg: t.normalizeConfig({ delaySeconds: 0, wakeGapSeconds: 0 }), logger: ctx.logger }, dir)
+  t.runBootWakes({ ctx, cfg: t.normalizeConfig({ delaySeconds: 0, wakeGapSeconds: 0, rearmAfterWake: true }), logger: ctx.logger }, dir)
   await new Promise(r => setTimeout(r, 100))
   assert.equal(called, 1, '活着的会话也要 resolve 一次')
   assert.equal(delivered, 1, '唤醒消息必须真的投递出去')
@@ -407,13 +407,29 @@ test('单张唤醒失败不阻塞后面的：前一张写 lastError，后一张�
   })
   t.runBootWakes({
     ctx,
-    cfg: t.normalizeConfig({ delaySeconds: 0, wakeGapSeconds: 0, maxAttempts: 0 }),
+    cfg: t.normalizeConfig({ delaySeconds: 0, wakeGapSeconds: 0, maxAttempts: 0, rearmAfterWake: true }),
     logger: ctx.logger,
   }, dir)
   await new Promise(r => setTimeout(r, 150))
   assert.match(t.readState(t.stateFile(dir, 'bad')).lastError, /writer-held/)
   assert.deepEqual(woken, ['good'])
   assert.ok(typeof t.readState(t.stateFile(dir, 'good')).resumedAt === 'string')
+})
+
+test('一次性便条：唤醒后挪进 done/，下一次启动不再认领', async () => {
+  const dir = tmp()
+  const file = t.stateFile(dir, 'once')
+  t.writeStateTo(dir, { sessionId: 'once', note: 'x', checks: [], attempts: 0, armedAt: new Date().toISOString() })
+  const ctx = fakeCtx({
+    controller: { resolveAgent: async () => ({ agent: { followup() {}, session: { id: 'once' } } }) },
+    sessions: { flush: async () => {} },
+  })
+  t.runBootWakes({ ctx, cfg: t.normalizeConfig({ delaySeconds: 0, wakeGapSeconds: 0 }), logger: ctx.logger }, dir)
+  await new Promise(r => setTimeout(r, 120))
+  assert.equal(existsSync(file), false, '用过的便条要从列表里消失')
+  const archived = t.readState(join(dir, 'done', basename(file)))
+  assert.equal(archived.skipped, 'resumed', '留下一次性标记')
+  assert.ok(typeof archived.resumedAt === 'string')
 })
 
 /** 造一个只收 on 的 ctx，返回触发 pre-step 的函数。 */
@@ -755,6 +771,25 @@ test('probeBusy：轮次 / 终端 / 工作区都报出来', () => {
   assert.equal(t.describeBusy(busy).includes('/work/s2'), true)
 })
 
+test('probeBusy：子代理不算"会被掐断的会话"', () => {
+  const ctx = {
+    agents: {
+      list: () => [
+        { session: { id: 's2', meta: {} } },
+        { session: { id: 'sub-a', meta: { origin: 'subagent', parentSession: 's2' } } },
+        { session: { id: 'sub-b', meta: { parentSession: 's2' } } },
+      ],
+      turnBoundaryOf: () => ({ openTurnStartSeq: 5 }),
+    },
+    terminals: { hasOwnerActivity: () => false },
+    workingDirectory: { get: session => `/work/${session.id}` },
+  }
+  const busy = t.probeBusy(ctx, 's1')
+  assert.deepEqual(busy.map(item => item.id), ['s2'])
+  assert.equal(busy.probed, 3)
+  assert.equal(busy.skippedSubagents, 2)
+})
+
 test('工具 restart：restartGuard=wait 时不排 timer，只写等待记账', async () => {
   const dir = tmp()
   const stub = stubRunner({ 'systemctl list-units': '' })
@@ -936,6 +971,27 @@ test('冷却按“排的时刻”算，排完立刻再排必须被拦住', async
     assert.equal(again.remainSeconds > 500, true, `剩余冷却秒数应该接近 600，实际 ${again.remainSeconds}`)
     const forced = await t.scheduleRestart(cfg, undefined, { sessionId: 'cool-b', seconds: 30, stateDir: dir, force: true })
     assert.equal(forced.ok, true, 'force 应该能跳过冷却')
+  } finally {
+    t.setRestartRunner(null)
+  }
+})
+
+test('冷却：记账被 cancel 清掉后，审计仍能拦住连排', async () => {
+  const dir = tmp()
+  t.setRestartRunner(async () => ({ stdout: '', stderr: '' }))
+  try {
+    const cfg = t.normalizeConfig({ stateDir: dir, restartGuard: 'off', minRestartMinutes: 10 })
+    const first = await t.scheduleRestart(cfg, undefined, { sessionId: 'gone-a', seconds: 30, stateDir: dir })
+    assert.equal(first.ok, true, `第一次应排上，实际 ${JSON.stringify(first)}`)
+    // 真实链路里审计由工具层写，这里补上同一条。
+    t.appendAudit(dir, { action: 'restart', sessionId: 'gone-a', result: 'scheduled', detail: 'test' })
+    // 模拟：重启执行后，被唤醒的会话调了一次 cancel，记账被 rmSync 掉（cancel 不写审计）。
+    const ledger = join(dir, 'restart.json')
+    rmSync(ledger)
+    assert.equal(existsSync(ledger), false)
+    const again = await t.scheduleRestart(cfg, undefined, { sessionId: 'gone-b', seconds: 30, stateDir: dir })
+    assert.equal(again.ok, false, '记账没了也要靠 audit.log 拦住')
+    assert.equal(again.reason, 'cooldown')
   } finally {
     t.setRestartRunner(null)
   }

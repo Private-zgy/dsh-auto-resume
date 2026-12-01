@@ -61,8 +61,11 @@ export const DEFAULTS = {
   sameSessionRestartMinutes: 15,
   /** 硬拦「绕过插件直接重启 dsh」的 shell 命令，逼模型走 auto_resume。 */
   interceptRestart: true,
-  /** 唤醒成功后自动续条：不然便条是一次性的，下一次重启就不认它了。 */
-  rearmAfterWake: true,
+  /**
+   * 唤醒成功后是否续条。默认关：便条是一次性的，唤过一次就收工，
+   * 免得已经聊完的会话在每次重启时被反复 resolveAgent 拉回内存。
+   */
+  rearmAfterWake: false,
   /** 同一张便条最多能被唤醒几次，防止旧会话被无限拉活。 */
   maxWakePerNote: 5,
 }

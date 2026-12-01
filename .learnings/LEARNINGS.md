@@ -190,3 +190,17 @@ catch {
 - Validation: verified — 修复后 `toPlain({x:1,name:'n',self:该对象})` 返回 `{x:1,name:'n'}`，`test/units.test.js` 覆盖
 - Disposition: retain
 - Guidance: 已修复并加测试；同类函数（deep clone / sanitize）以后都要先想环
+
+## LRN-20261201-006 — 限流/冷却别只依赖可被删的记账文件
+
+- Type: correction
+- Context: `scheduleRestart` 的 10 分钟冷却只读 `~/.dsh/auto-resume.d/restart.json`。
+- Symptom: 2026-12-01 11:50:12 与 11:53:17 两次重启间隔仅 3 分钟，audit 里都是 `scheduled`（没带 force）。旧记账在重启后被唤醒的会话 cancel 掉（`cancelRestart` 会 `rmSync` 记账，而 cancel 不写审计），冷却读到空就放行。
+- Root cause: 判断依据是可变的、单文件的、且会被正常业务操作清除的状态。单文件还有一个问题：第二次写会覆盖第一次，历史直接消失。
+- Fix: 新增 `recentRestartStamps(stateDir)`，把 `restart.json` 与只追加的 `audit.log` 合并后按时刻倒序；冷却与同会话限流都改用它。回归用例「冷却：记账被 cancel 清掉后，审计仍能拦住连排」。
+- Authority: 本机 audit.log 22 条 restart 记录 + restart.json mtime 11:52:32
+- Decay: reality / durable
+- Revalidate: 任何限流、去重、幂等判断都先问「依据会不会被正常流程删掉/覆盖」
+- Validation: verified — `test.mjs` 75 条全绿，新用例单跑通过
+- Disposition: retain
+- Guidance: 限流依据要选**只追加**的日志，不要选可被业务操作重置的游标文件；两者都有时合并取最新。
