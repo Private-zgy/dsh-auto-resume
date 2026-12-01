@@ -191,6 +191,12 @@ window.__ModuleLoader__.load({
       'meta.detail': 'docs/DETAIL.md',
     }
 
+    /** 卡片尺寸固定，描边环的周长才好算：rect 周长 = 2(w+h) - 8r + 2πr。 */
+    const PULSE_W = 300
+    const PULSE_H = 112
+    const PULSE_R = 14
+    const PULSE_LEN = 2 * (PULSE_W + PULSE_H) - 8 * PULSE_R + 2 * Math.PI * PULSE_R
+
     const styles = {
       root: {
         height: '100%',
@@ -446,11 +452,12 @@ window.__ModuleLoader__.load({
         top: 92,
         left: '50%',
         transform: 'translateX(-50%)',
-        width: 300,
+        width: PULSE_W,
+        height: PULSE_H,
+        boxSizing: 'border-box',
         padding: '14px 16px 12px',
         borderRadius: 14,
         background: 'var(--dsw-alias-bg-layer-2, #1b1b1e)',
-        border: '1px solid rgba(127,127,127,.18)',
         boxShadow: '0 18px 48px rgba(0,0,0,.42)',
         zIndex: 2147483000,
         display: 'flex',
@@ -472,27 +479,12 @@ window.__ModuleLoader__.load({
         textAlign: 'center',
         color: 'var(--dsw-alias-label-primary, #f2f2f2)',
       },
-      glowAura: {
+      glowSvg: {
         position: 'absolute',
-        inset: 0,
-        borderRadius: 14,
-        padding: 3,
-        filter: 'blur(7px)',
-        opacity: 0.7,
+        top: 0,
+        left: 0,
         pointerEvents: 'none',
-        WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
-        WebkitMaskComposite: 'xor',
-        maskComposite: 'exclude',
-      },
-      glowRing: {
-        position: 'absolute',
-        inset: 0,
-        borderRadius: 14,
-        padding: 2,
-        pointerEvents: 'none',
-        WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
-        WebkitMaskComposite: 'xor',
-        maskComposite: 'exclude',
+        overflow: 'visible',
       },
       glowFoot: {
         display: 'flex',
@@ -1318,7 +1310,7 @@ window.__ModuleLoader__.load({
       const anchorRef = React.useRef(null)
       const [box, setBox] = React.useState(lastPulseBox)
       React.useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 100)
+        const timer = setInterval(() => setNow(Date.now()), 1000)
         return () => clearInterval(timer)
       }, [])
       React.useLayoutEffect(() => {
@@ -1356,14 +1348,12 @@ window.__ModuleLoader__.load({
         ?? restarts.find(item => typeof item.at === 'string' && Date.parse(item.at) > now)
       if (live === undefined) return null
       const at = Date.parse(live.at)
-      const leftMs = Number.isFinite(at) ? Math.max(0, at - now) : 0
-      const left = Math.round(leftMs / 1000)
+      const left = Number.isFinite(at) ? Math.max(0, Math.round((at - now) / 1000)) : 0
       const total = Number.isFinite(Number(live.seconds)) && Number(live.seconds) > 0 ? Number(live.seconds) : 45
-      const ratio = Math.max(0, Math.min(1, leftMs / (total * 1000)))
+      const ratio = Math.max(0, Math.min(1, left / total))
       const unit = String(live.unit ?? live.at ?? 'restart')
       const hue = Math.round(140 * ratio)
-      const deg = (ratio * 360).toFixed(2)
-      const ring = `conic-gradient(from -90deg, hsl(${hue} 85% 55%) ${deg}deg, transparent ${deg}deg)`
+      const stroke = `hsl(${hue} 85% 58%)`
       const cancel = () => {
         void fetch(CANCEL_ROUTE, {
           method: 'POST',
@@ -1378,8 +1368,30 @@ window.__ModuleLoader__.load({
             h('span', null, t('pulse.pending')),
             h('span', { style: styles.pulseClock }, countdownOf(left)))
         : h('div', { style: place },
-        h('div', { style: { ...styles.glowAura, background: ring } }),
-        h('div', { style: { ...styles.glowRing, background: ring } }),
+        h('svg', {
+          width: PULSE_W,
+          height: PULSE_H,
+          viewBox: `0 0 ${PULSE_W} ${PULSE_H}`,
+          'aria-hidden': 'true',
+          style: styles.glowSvg,
+        },
+        h('rect', {
+          x: 1, y: 1, width: PULSE_W - 2, height: PULSE_H - 2,
+          rx: PULSE_R, ry: PULSE_R, fill: 'none',
+          style: { stroke: 'rgba(127,127,127,.16)', strokeWidth: 1 },
+        }),
+        h('rect', {
+          x: 1, y: 1, width: PULSE_W - 2, height: PULSE_H - 2,
+          rx: PULSE_R, ry: PULSE_R, fill: 'none',
+          strokeDasharray: `${PULSE_LEN} ${PULSE_LEN}`,
+          strokeLinecap: 'round',
+          style: {
+            stroke,
+            strokeWidth: 2,
+            strokeDashoffset: PULSE_LEN * (1 - ratio),
+            transition: 'stroke-dashoffset 1s linear, stroke 1s linear',
+          },
+        })),
         h('span', { style: styles.glowTitle }, t('pulse.pending')),
         h('span', { style: styles.glowClock }, countdownOf(left)),
         h('div', { style: styles.glowFoot },
