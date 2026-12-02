@@ -204,6 +204,10 @@ window.__ModuleLoader__.load({
         height: '100%',
         overflowY: 'auto',
         padding: '20px 24px 40px',
+        // 视图区是叠在宿主的对话页上渲染的，这里不铺底就会透出下面的分栏拖拽条。
+        background: 'var(--dsw-alias-bg-layer-1, #121214)',
+        position: 'relative',
+        zIndex: 1,
         color: 'var(--dsw-alias-label-primary)',
         fontSize: 'var(--dsh-content-font-size, 14px)',
         boxSizing: 'border-box',
