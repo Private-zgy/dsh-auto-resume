@@ -3,7 +3,7 @@ import { promisify } from 'node:util'
 import { execFile } from 'node:child_process'
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { appendAudit, readAudit, readRestartMarks, restartMarkFile, say, serviceOf, waitFile, writeState } from './state.js'
+import { appendAudit, localIso, readAudit, readRestartMarks, restartMarkFile, say, serviceOf, waitFile, writeState } from './state.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -189,7 +189,7 @@ export async function scheduleRestart(cfg, run, options) {
   }
 
   // 冷却：刚重启过就不要再排，免得两个会话把 dsh 反复重启。
-  if (options?.force !== true && cfg.minRestartMinutes > 0) {
+  if (options?.force !== true && options?.manual !== true && cfg.minRestartMinutes > 0) {
     const last = recentRestartStamps(options?.stateDir ?? '')[0]
     if (last !== undefined) {
       const ageMs = ageSince(last.at)
@@ -209,7 +209,7 @@ export async function scheduleRestart(cfg, run, options) {
   }
 
   // 同会话限流：一个会话反复排重启最烦人，它自己更该被限。
-  if (options?.force !== true && cfg.sameSessionRestartMinutes > 0) {
+  if (options?.force !== true && options?.manual !== true && cfg.sameSessionRestartMinutes > 0) {
     const mine = recentRestartStamps(options?.stateDir ?? '')
       .find(stamp => stamp.sessionId === sessionId)
     if (mine !== undefined) {
@@ -230,7 +230,7 @@ export async function scheduleRestart(cfg, run, options) {
   }
 
   const { command, args } = restartArgv(cfg, seconds, unit)
-  const at = new Date(Date.now() + seconds * 1000).toISOString()
+  const at = localIso(new Date(Date.now() + seconds * 1000))
   try {
     await execute(command, args)
   } catch (error) {
@@ -245,7 +245,7 @@ export async function scheduleRestart(cfg, run, options) {
         unit: `${unit}.timer`,
         at,
         // at 是"将来执行"的时刻，冷却得按"什么时候排的"算，否则时间差永远是负的。
-        scheduledAt: new Date().toISOString(),
+        scheduledAt: localIso(),
         seconds,
       })
     } catch {

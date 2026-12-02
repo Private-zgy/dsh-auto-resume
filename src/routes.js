@@ -78,7 +78,8 @@ export function registerRoutes(ctx, stateDir, cfg) {
               message: `有 ${busy.length} 个会话在忙（${describeBusy(busy)}），先等着；它们一空就在 ${seconds} 秒后重启，最多等到 ${waiting.deadline}。`,
             })
           }
-          const result = await scheduleRestart(cfg, activeRunner, { sessionId, seconds, stateDir, force })
+          const manual = body?.manual === true
+          const result = await scheduleRestart(cfg, activeRunner, { sessionId, seconds, stateDir, force, manual })
           return Response.json(result, { status: result.ok ? 200 : 409 })
         } catch (error) {
           return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })

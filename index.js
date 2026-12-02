@@ -24,11 +24,11 @@
 
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { DEFAULTS, DEFAULT_CHECKS, LOCK_NAME, appendAudit, auditFile, complain, defaultLegacyPath, defaultStateDir, disarmBySession, listStates, makeId, migrateLegacy, normalizeConfig, readAudit, readRestartMarks, readState, readWaits, restartMarkFile, say, serviceOf, shouldResume, snapshot, stateFile, waitFile, writeState, writeStateTo } from './src/state.js'
+import { DEFAULTS, DEFAULT_CHECKS, LOCK_NAME, appendAudit, localIso, auditFile, complain, defaultLegacyPath, defaultStateDir, disarmBySession, listStates, makeId, migrateLegacy, normalizeConfig, readAudit, readRestartMarks, readState, readWaits, restartMarkFile, say, serviceOf, shouldResume, snapshot, stateFile, waitFile, writeState, writeStateTo } from './src/state.js'
 import { activeRunner, ageSince, busySessions, cancelRestart, clampSeconds, describeBusy, guardVerdict, listRestartUnits, probeBusy, restartArgv, restartUnitName, scheduleRestart, setRestartRunner, startRestartWait, stopAllWaits, stopRestartWait, toPlain } from './src/restart.js'
 import { EXPIRY_WARN_RATIO, registerExpiryWarning, registerRoutes } from './src/routes.js'
 import { POLICY_TEXT, TOOL_DESCRIPTION, commandTexts, firstVerb, looksLikeDirectRestart, looksLikeExecutedRestart, registerPolicy, registerRestartGuard, stripHeredocs } from './src/tools.js'
-export { appendAudit, auditFile, defaultLegacyPath, defaultStateDir, disarmBySession, listStates, migrateLegacy, normalizeConfig, readAudit, readRestartMarks, readState, readWaits, restartMarkFile, shouldResume, snapshot, stateFile, waitFile, writeState, writeStateTo } from './src/state.js'
+export { appendAudit, auditFile, localIso, defaultLegacyPath, defaultStateDir, disarmBySession, listStates, migrateLegacy, normalizeConfig, readAudit, readRestartMarks, readState, readWaits, restartMarkFile, shouldResume, snapshot, stateFile, waitFile, writeState, writeStateTo } from './src/state.js'
 export { ageSince, busySessions, cancelRestart, clampSeconds, describeBusy, guardVerdict, listRestartUnits, probeBusy, restartArgv, restartUnitName, scheduleRestart, setRestartRunner, startRestartWait, stopAllWaits, stopRestartWait, toPlain } from './src/restart.js'
 export { commandTexts, firstVerb, looksLikeDirectRestart, looksLikeExecutedRestart, registerRestartGuard, stripHeredocs } from './src/tools.js'
 export { globalRestartFile, globalRestartUnit } from './src/restart.js'
@@ -725,6 +725,7 @@ export const testing = {
   waitFile,
   auditFile,
   appendAudit,
+  localIso,
   readAudit,
   readWaits,
   startRestartWait,

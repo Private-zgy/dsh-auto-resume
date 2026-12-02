@@ -997,6 +997,29 @@ test('冷却：记账被 cancel 清掉后，审计仍能拦住连排', async () 
   }
 })
 
+test('手动点击排重启：冷却拦不住，但自动路径照样被拦', async () => {
+  const dir = tmp()
+  t.setRestartRunner(async () => ({ stdout: '', stderr: '' }))
+  try {
+    const cfg = t.normalizeConfig({ stateDir: dir, restartGuard: 'off', minRestartMinutes: 10, sameSessionRestartMinutes: 15 })
+    const first = await t.scheduleRestart(cfg, undefined, { sessionId: 'u1', seconds: 30, stateDir: dir })
+    assert.equal(first.ok, true, `第一次应排上，实际 ${JSON.stringify(first)}`)
+    const auto = await t.scheduleRestart(cfg, undefined, { sessionId: 'u1', seconds: 30, stateDir: dir })
+    assert.equal(auto.reason, 'cooldown', '自动路径仍要被冷却拦住')
+    const manual = await t.scheduleRestart(cfg, undefined, { sessionId: 'u1', seconds: 30, stateDir: dir, manual: true })
+    assert.equal(manual.ok, true, `主人亲手点的不该被冷却拦住，实际 ${JSON.stringify(manual)}`)
+  } finally {
+    t.setRestartRunner(null)
+  }
+})
+
+test('localIso：带时区偏移，且能被 Date.parse 解析回来', () => {
+  const iso = t.localIso(new Date('2026-12-02T03:05:06.789Z'))
+  assert.match(iso, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/, `格式不对：${iso}`)
+  assert.equal(Number.isFinite(Date.parse(iso)), true, `解析失败：${iso}`)
+  assert.equal(new Date(Date.parse(iso)).getTime(), Date.parse('2026-12-02T03:05:06.789Z'), '往返时间必须一致')
+})
+
 test('ageSince：解析不出来就当很久以前，绝不给 NaN', () => {
   assert.equal(t.ageSince(new Date().toISOString()) < 2000, true)
   assert.equal(t.ageSince(''), Infinity)

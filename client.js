@@ -1629,6 +1629,8 @@ window.__ModuleLoader__.load({
         const payload = await post(RESTART_ROUTE, {
           sessionId,
           delaySeconds: config !== undefined ? config.restartDelaySeconds : 45,
+          // 是主人亲手点的，就别让 10 分钟冷却把人拦住；忙会话的守卫照旧生效。
+          manual: true,
         })
         // 排上之后立刻在本地起倒计时：不等下一轮轮询（最长 4 秒），
         // 否则按钮点下去像没反应，主人会以为又是个死数字。

@@ -161,11 +161,27 @@ export function auditFile(stateDir) {
  * @param stateDir 便条目录
  * @param entry { action, sessionId, result, detail }
  */
+/**
+ * 本地时区的 ISO 时间（带偏移）：`2026-12-02T11:05:00.123+08:00`。
+ * 比直接 toISOString() 的 UTC 好读——日志里不会和本地时间差 8 小时，
+ * 又能被 Date.parse 正常解析，排序、算 age 都不受影响。
+ */
+export function localIso(date = new Date()) {
+  const pad = n => String(n).padStart(2, '0')
+  const offset = -date.getTimezoneOffset()
+  const sign = offset >= 0 ? '+' : '-'
+  const abs = Math.abs(offset)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    + `.${String(date.getMilliseconds()).padStart(3, '0')}`
+    + `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+}
+
 export function appendAudit(stateDir, entry) {
   if (typeof stateDir !== 'string' || stateDir === '') return
   try {
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    const line = JSON.stringify({ ts: new Date().toISOString(), ...entry })
+    const line = JSON.stringify({ ts: localIso(), ...entry })
     const file = auditFile(stateDir)
     // 审计只留最近一段：超过 512KB 就截到最近 400 行，免得天长日久撑爆磁盘。
     try {
