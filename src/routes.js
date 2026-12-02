@@ -1,7 +1,7 @@
 /** auto-resume · routes 模块（自 index.js 拆出；导出面保持不变以兼容 test.mjs） */
 import { join } from 'node:path'
 import { disarmBySession, readAudit, readRestartMarks, readState, readWaits, snapshot, stateFile } from './state.js'
-import { cancelRestart, clampSeconds, describeBusy, guardVerdict, listRestartUnits, probeBusy, scheduleRestart, startRestartWait } from './restart.js'
+import { activeRunner, cancelRestart, clampSeconds, describeBusy, guardVerdict, listRestartUnits, probeBusy, scheduleRestart, startRestartWait } from './restart.js'
 
 export function registerRoutes(ctx, stateDir, cfg) {
   if (typeof ctx.inject !== 'function') return

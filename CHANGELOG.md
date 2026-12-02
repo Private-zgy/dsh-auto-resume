@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.3 — 2026-12-02
+
+### 修复
+
+- 手动点「重启 dsh」报 `activeRunner is not defined`：`src/routes.js` 拆分时漏 import `activeRunner`，`cancel` / `restart` / `wait` 三条路由一调就 500。补上导入，并新增路由层用例（直接调用注册出来的 handler，撞到未定义标识符当场抛错）。
+- 卡片「取消」点了没反应：根因同上，路由 500 被前端当普通失败静默吞掉。现在按钮点下即禁用防连点，失败时文案改成「取消失败」，成功后立刻 `snapshotHub.refresh()` 收回卡片。
+- 别的会话排了重启、卡片却不出现：`pulseUnit` 原先把**单元名**当身份，而单元名永远是 `dsh-restart-auto.timer`，「收起」过一次就把以后每一轮重启的卡片全静音。改用 `at` 当身份，新一轮自然解除。
+- 窗口缩放后卡片偏位：补 `resize` 监听，缩放时解除 `pulseLocked` 重新量一次内容区。
+
+### 测试
+
+- 新增 `test/routes.test.js`（3 条）与 `test/pulse.dom.test.js`（1 条）。后者用最小 DOM stub 真驱动一遍原生卡片：加载 bundle → 执行 `apply` → 取到 `RestartPulse` → 喂「别的会话排了重启」的快照 → 断言卡片被 append 到 `document.body`、居中到内容区、描边有剩余量。现在共 81 条。
+
 ## 0.8.2 — 2026-12-01
 
 ### 新增

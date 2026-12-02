@@ -87,6 +87,7 @@ window.__ModuleLoader__.load({
       'pulse.pending': 'dsh 即将重启',
       'pulse.left': '还有 {time}',
       'pulse.cancel': '取消重启',
+      'pulse.cancelFail': '取消失败',
       'pulse.dismiss': '收起',
       'wake.tag': '插件投递',
       'wake.plan': '重启前留下的计划',
@@ -168,6 +169,7 @@ window.__ModuleLoader__.load({
       'pulse.pending': 'dsh is about to restart',
       'pulse.left': '{time} left',
       'pulse.cancel': 'Cancel restart',
+      'pulse.cancelFail': 'Cancel failed',
       'pulse.dismiss': 'Hide',
       'wake.tag': 'delivered by plugin',
       'wake.plan': 'Plan left before the restart',
@@ -1292,13 +1294,17 @@ window.__ModuleLoader__.load({
     let lastPulseBox
     /** 量准一次就锁住，之后切会话不再重算——各会话头部高度不同，重算就会上下跳。 */
     let pulseLocked = false
+    /** resize 只绑一次：卡片是跨会话的单例，重复绑会叠出多个重测。 */
+    let pulseBound = false
 
     let pulseEls
     let pulseTimer
     let pulseView = { t: undefined, live: undefined, muted: undefined }
 
     function pulseUnit(live) {
-      return String(live.unit ?? live.at ?? 'restart')
+      // 用 at 当身份：单元名永远是 dsh-restart-auto.timer，拿它当 key 的话
+      // 「收起」一次就会把以后每一轮重启的卡片全部静音。
+      return String(live.at ?? live.unit ?? 'restart')
     }
 
     /** 只量一次：各会话头部高度不同，重算就会上下跳，所以量准就锁死。 */
@@ -1318,6 +1324,15 @@ window.__ModuleLoader__.load({
       if (pulseEls !== undefined) return pulseEls
       if (typeof document === 'undefined' || document.body === null) return undefined
       measurePulseBox()
+      // 窗口尺寸变了内容区中心就变了，这时必须重测一次，否则卡片会偏到一边。
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !pulseBound) {
+        pulseBound = true
+        window.addEventListener('resize', () => {
+          pulseLocked = false
+          measurePulseBox()
+          paintPulse()
+        })
+      }
 
       const card = document.createElement('div')
       Object.assign(card.style, styles.glow)
@@ -1390,11 +1405,25 @@ window.__ModuleLoader__.load({
       cancel.addEventListener('click', () => {
         const live = pulseView.live
         if (live === undefined) return
-        void fetch(CANCEL_ROUTE, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ sessionId: live.sessionId }),
-        })
+        cancel.disabled = true
+        void (async () => {
+          try {
+            const response = await fetch(CANCEL_ROUTE, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ sessionId: live.sessionId }),
+            })
+            const payload = await response.json().catch(() => ({}))
+            if (!response.ok || payload?.ok !== true) {
+              cancel.textContent = t('pulse.cancelFail')
+            }
+          } catch {
+            cancel.textContent = t('pulse.cancelFail')
+          } finally {
+            cancel.disabled = false
+            snapshotHub.refresh()
+          }
+        })()
       })
       dismiss.addEventListener('click', () => {
         const live = pulseView.live
