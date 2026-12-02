@@ -1,6 +1,6 @@
 {
   "name": "@local/auto-resume",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "private": true,
   "type": "module",
   "description": "Auto resume: after a dsh restart, wake the previous session and continue the plan that was left on disk.",

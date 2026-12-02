@@ -195,7 +195,7 @@ window.__ModuleLoader__.load({
 
     /** 卡片尺寸固定，描边环的周长才好算：rect 周长 = 2(w+h) - 8r + 2πr。 */
     const PULSE_W = 300
-    const PULSE_H = 112
+    const PULSE_H = 124
     const PULSE_R = 14
     const PULSE_LEN = 2 * (PULSE_W + PULSE_H) - 8 * PULSE_R + 2 * Math.PI * PULSE_R
 
@@ -446,29 +446,43 @@ window.__ModuleLoader__.load({
         width: PULSE_W,
         height: PULSE_H,
         boxSizing: 'border-box',
-        padding: '14px 16px 12px',
+        padding: '12px 18px 10px',
         borderRadius: 14,
-        background: 'var(--dsw-alias-bg-layer-2, #1b1b1e)',
-        boxShadow: '0 18px 48px rgba(0,0,0,.42)',
+        background: 'linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 62%), var(--dsw-alias-bg-layer-2, #1b1b1e)',
+        boxShadow: '0 22px 56px rgba(0,0,0,.52), inset 0 0 0 1px rgba(255,255,255,.055)',
         zIndex: 2147483000,
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: 6,
+        justifyContent: 'center',
+        gap: 4,
       },
       glowTitle: {
-        fontSize: 12,
-        letterSpacing: '.02em',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        fontSize: 11,
+        fontWeight: 500,
+        letterSpacing: '.09em',
         textAlign: 'center',
         color: 'var(--dsw-alias-state-warn-label, #e8b339)',
       },
+      glowDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 999,
+        background: 'currentColor',
+        boxShadow: '0 0 9px currentColor',
+      },
       glowClock: {
-        fontSize: 34,
-        lineHeight: 1.1,
-        fontWeight: 600,
+        fontSize: 38,
+        lineHeight: 1.05,
+        fontWeight: 650,
+        letterSpacing: '-.01em',
         fontVariantNumeric: 'tabular-nums',
         textAlign: 'center',
         color: 'var(--dsw-alias-label-primary, #f2f2f2)',
+        textShadow: '0 0 22px rgba(255,255,255,.16)',
       },
       glowSvg: {
         position: 'absolute',
@@ -481,18 +495,23 @@ window.__ModuleLoader__.load({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 10,
+        gap: 8,
+        marginTop: 2,
         fontSize: 11.5,
         color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,.85))',
       },
       glowLink: {
         appearance: 'none',
-        border: 'none',
-        background: 'transparent',
-        padding: 0,
+        border: '1px solid rgba(255,255,255,.12)',
+        background: 'rgba(255,255,255,.045)',
+        padding: '4px 12px',
+        borderRadius: 999,
         font: 'inherit',
+        fontSize: 11.5,
+        lineHeight: 1.45,
         color: 'var(--dsw-alias-state-warn-label, #e8b339)',
         cursor: 'pointer',
+        transition: 'background .15s ease, border-color .15s ease',
       },
     }
 
@@ -598,6 +617,8 @@ window.__ModuleLoader__.load({
     // 快照单例：标签页和会话里的卡片共用一条轮询，免得每个插槽实例各开一份。
     const snapshotHub = {
       data: undefined,
+      // 手动排上后本地先起表的那一条（标签页与卡片共用，取消时两边一起清）。
+      pending: undefined,
       error: undefined,
       listeners: new Set(),
       timer: undefined,
@@ -1382,6 +1403,11 @@ window.__ModuleLoader__.load({
 
       const title = document.createElement('span')
       applyStyle(title, styles.glowTitle)
+      const dot = document.createElement('span')
+      applyStyle(dot, styles.glowDot)
+      const titleText = document.createElement('span')
+      title.appendChild(dot)
+      title.appendChild(titleText)
       const clock = document.createElement('span')
       applyStyle(clock, styles.glowClock)
       const foot = document.createElement('div')
@@ -1394,6 +1420,12 @@ window.__ModuleLoader__.load({
       const dismiss = document.createElement('button')
       dismiss.setAttribute('type', 'button')
       applyStyle(dismiss, styles.glowLink)
+      const wireHover = el => {
+        el.addEventListener('mouseenter', () => { el.style.background = 'rgba(255,255,255,.10)' })
+        el.addEventListener('mouseleave', () => { el.style.background = 'rgba(255,255,255,.045)' })
+      }
+      wireHover(cancel)
+      wireHover(dismiss)
       group.appendChild(cancel)
       group.appendChild(dismiss)
       foot.appendChild(group)
@@ -1430,6 +1462,8 @@ window.__ModuleLoader__.load({
             cancel.textContent = t('pulse.cancelFail')
           } finally {
             cancel.disabled = false
+            // 卡片这边取消了，标签页就不该还挂着倒计时——两边共用同一份 pending。
+            snapshotHub.pending = undefined
             snapshotHub.refresh()
           }
         })()
@@ -1443,7 +1477,7 @@ window.__ModuleLoader__.load({
 
       document.body.appendChild(card)
       document.body.appendChild(pill)
-      pulseEls = { card, pill, ring, title, clock, cancel, dismiss }
+      pulseEls = { card, pill, ring, title, titleText, clock, cancel, dismiss }
       return pulseEls
     }
 
@@ -1483,7 +1517,7 @@ window.__ModuleLoader__.load({
       els.card.style.top = y
       els.ring.style.stroke = `hsl(${hue} 85% 58%)`
       els.ring.style.strokeDashoffset = String(PULSE_LEN * (1 - ratio))
-      els.title.textContent = t('pulse.pending')
+      els.titleText.textContent = t('pulse.pending')
       els.clock.textContent = countdownOf(left)
       els.cancel.textContent = t('pulse.cancel')
       els.dismiss.textContent = t('pulse.dismiss')
@@ -1573,7 +1607,11 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [notice, setNotice] = React.useState(undefined)
       // 点完「重启 dsh」到服务端把 timer 列出来之间有几秒空窗，这段倒计时靠它撑着。
-      const [pending, setPending] = React.useState(undefined)
+      const pending = snapshotHub.pending
+      const setPending = React.useCallback(value => {
+        snapshotHub.pending = value
+        snapshotHub.publish()
+      }, [])
       const [now, setNow] = React.useState(Date.now())
 
       // 秒级 tick：倒计时要动，不能等 30 秒才刷一次。

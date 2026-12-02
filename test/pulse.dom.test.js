@@ -105,9 +105,9 @@ test('卡片：别的会话排了重启，原生卡片会被建出来并显示',
   assert.equal(card.style.top, '70px', '应贴在内容区顶边 + 10')
   // 原生 DOM 不补 px：width/height/borderRadius 必须是带单位的字符串，否则背景只裹住文字。
   assert.equal(card.style.width, '300px', '卡片宽度要带单位')
-  assert.equal(card.style.height, '112px', '卡片高度要带单位')
+  assert.equal(card.style.height, '124px', '卡片高度要带单位')
   assert.equal(card.style.borderRadius, '14px', '圆角要带单位')
-  assert.equal(card.style.gap, '6px', 'gap 要带单位')
+  assert.equal(card.style.gap, '4px', 'gap 要带单位')
   assert.equal(String(card.style.zIndex), '2147483000', 'zIndex 不能带单位')
 
   const svg = card.children[0]
