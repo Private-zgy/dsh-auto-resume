@@ -422,13 +422,6 @@ window.__ModuleLoader__.load({
         fontVariantNumeric: 'tabular-nums',
         fontFamily: 'var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
       },
-      anchor: {
-        display: 'inline-block',
-        width: 0,
-        height: 0,
-        overflow: 'hidden',
-        pointerEvents: 'none',
-      },
       pulse: {
         display: 'inline-flex',
         alignItems: 'center',
@@ -442,10 +435,6 @@ window.__ModuleLoader__.load({
         background: 'rgba(232,179,57,.10)',
         border: '1px solid rgba(232,179,57,.32)',
         userSelect: 'none',
-      },
-      pulseClock: {
-        fontVariantNumeric: 'tabular-nums',
-        fontWeight: 600,
       },
       glow: {
         position: 'fixed',
@@ -1304,105 +1293,199 @@ window.__ModuleLoader__.load({
     /** 量准一次就锁住，之后切会话不再重算——各会话头部高度不同，重算就会上下跳。 */
     let pulseLocked = false
 
-    function RestartPulse(props) {
-      const t = typeof props?.t === 'function' ? props.t : activeT
-      const { data } = useSnapshot()
-      const [now, setNow] = React.useState(() => Date.now())
-      const [muted, setMuted] = React.useState(undefined)
-      const anchorRef = React.useRef(null)
-      const [box, setBox] = React.useState(lastPulseBox)
-      React.useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 1000)
-        return () => clearInterval(timer)
-      }, [])
-      React.useLayoutEffect(() => {
-        const measure = force => {
-          if (force !== true && pulseLocked && lastPulseBox !== undefined) {
-            setBox(lastPulseBox)
-            return
-          }
-          const viewport = document.documentElement.clientWidth
-          const rect = contentBox()
-          const usable = rect !== null && rect !== undefined && rect.width > 200
-          const width = usable ? rect.width : viewport
-          const left = usable ? rect.left : 0
-          const top = usable && Number.isFinite(rect.top) ? rect.top + 10 : 92
-          const next = { x: Math.round(left + width / 2), y: Math.round(top) }
-          lastPulseBox = next
-          pulseLocked = true
-          setBox(next)
-        }
-        measure(true)
-        const raf = window.requestAnimationFrame(() => measure(true))
-        const settle = window.setTimeout(() => measure(true), 300)
-        const onResize = () => measure(true)
-        window.addEventListener('resize', onResize)
-        return () => {
-          window.cancelAnimationFrame(raf)
-          window.clearTimeout(settle)
-          window.removeEventListener('resize', onResize)
-        }
-      }, [])
-      if (data === undefined) return null
-      const restarts = Array.isArray(data.restarts) ? data.restarts : []
-      const live = restarts.find(item => item.live === true)
-        ?? restarts.find(item => typeof item.at === 'string' && Date.parse(item.at) > now)
-      if (live === undefined) return null
-      const at = Date.parse(live.at)
-      const left = Number.isFinite(at) ? Math.max(0, Math.round((at - now) / 1000)) : 0
-      const total = Number.isFinite(Number(live.seconds)) && Number(live.seconds) > 0 ? Number(live.seconds) : 45
-      const ratio = Math.max(0, Math.min(1, left / total))
-      const unit = String(live.unit ?? live.at ?? 'restart')
-      const hue = Math.round(140 * ratio)
-      const stroke = `hsl(${hue} 85% 58%)`
-      const cancel = () => {
+    let pulseEls
+    let pulseTimer
+    let pulseView = { t: undefined, live: undefined, muted: undefined }
+
+    function pulseUnit(live) {
+      return String(live.unit ?? live.at ?? 'restart')
+    }
+
+    /** 只量一次：各会话头部高度不同，重算就会上下跳，所以量准就锁死。 */
+    function measurePulseBox() {
+      if (pulseLocked && lastPulseBox !== undefined) return
+      const rect = contentBox()
+      if (rect === null || rect === undefined || rect.width <= 200) {
+        setTimeout(measurePulseBox, 400)
+        return
+      }
+      const top = Number.isFinite(rect.top) ? rect.top + 10 : 92
+      lastPulseBox = { x: Math.round(rect.left + rect.width / 2), y: Math.round(top) }
+      pulseLocked = true
+    }
+
+    function ensurePulseEls() {
+      if (pulseEls !== undefined) return pulseEls
+      if (typeof document === 'undefined' || document.body === null) return undefined
+      measurePulseBox()
+
+      const card = document.createElement('div')
+      Object.assign(card.style, styles.glow)
+      card.style.display = 'none'
+      card.setAttribute('data-auto-resume', 'pulse')
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('width', String(PULSE_W))
+      svg.setAttribute('height', String(PULSE_H))
+      svg.setAttribute('viewBox', `0 0 ${PULSE_W} ${PULSE_H}`)
+      svg.setAttribute('aria-hidden', 'true')
+      Object.assign(svg.style, styles.glowSvg)
+
+      const base = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+      base.setAttribute('x', '1')
+      base.setAttribute('y', '1')
+      base.setAttribute('width', String(PULSE_W - 2))
+      base.setAttribute('height', String(PULSE_H - 2))
+      base.setAttribute('rx', String(PULSE_R))
+      base.setAttribute('ry', String(PULSE_R))
+      base.setAttribute('fill', 'none')
+      Object.assign(base.style, { stroke: 'rgba(127,127,127,.16)', strokeWidth: '1' })
+
+      const ring = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+      ring.setAttribute('x', '1')
+      ring.setAttribute('y', '1')
+      ring.setAttribute('width', String(PULSE_W - 2))
+      ring.setAttribute('height', String(PULSE_H - 2))
+      ring.setAttribute('rx', String(PULSE_R))
+      ring.setAttribute('ry', String(PULSE_R))
+      ring.setAttribute('fill', 'none')
+      ring.setAttribute('stroke-dasharray', `${PULSE_LEN} ${PULSE_LEN}`)
+      ring.setAttribute('stroke-linecap', 'round')
+      Object.assign(ring.style, { strokeWidth: '2', transition: 'stroke-dashoffset 1s linear, stroke 1s linear' })
+
+      svg.appendChild(base)
+      svg.appendChild(ring)
+
+      const title = document.createElement('span')
+      Object.assign(title.style, styles.glowTitle)
+      const clock = document.createElement('span')
+      Object.assign(clock.style, styles.glowClock)
+      const foot = document.createElement('div')
+      Object.assign(foot.style, styles.glowFoot)
+      const group = document.createElement('span')
+      Object.assign(group.style, { display: 'flex', gap: '12px' })
+      const cancel = document.createElement('button')
+      cancel.setAttribute('type', 'button')
+      Object.assign(cancel.style, styles.glowLink)
+      const dismiss = document.createElement('button')
+      dismiss.setAttribute('type', 'button')
+      Object.assign(dismiss.style, styles.glowLink)
+      group.appendChild(cancel)
+      group.appendChild(dismiss)
+      foot.appendChild(group)
+
+      card.appendChild(svg)
+      card.appendChild(title)
+      card.appendChild(clock)
+      card.appendChild(foot)
+
+      const pill = document.createElement('span')
+      Object.assign(pill.style, styles.pulse)
+      pill.style.position = 'fixed'
+      pill.style.zIndex = '2147483000'
+      pill.style.transform = 'translateX(-50%)'
+      pill.style.display = 'none'
+      pill.setAttribute('data-auto-resume', 'pulse-pill')
+
+      cancel.addEventListener('click', () => {
+        const live = pulseView.live
+        if (live === undefined) return
         void fetch(CANCEL_ROUTE, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ sessionId: live.sessionId }),
         })
+      })
+      dismiss.addEventListener('click', () => {
+        const live = pulseView.live
+        if (live === undefined) return
+        pulseView.muted = pulseUnit(live)
+        paintPulse()
+      })
+
+      document.body.appendChild(card)
+      document.body.appendChild(pill)
+      pulseEls = { card, pill, ring, title, clock, cancel, dismiss }
+      return pulseEls
+    }
+
+    function paintPulse() {
+      const els = pulseEls
+      const live = pulseView.live
+      const t = typeof pulseView.t === 'function' ? pulseView.t : activeT
+      if (els === undefined) return
+      if (live === undefined) {
+        els.card.style.display = 'none'
+        els.pill.style.display = 'none'
+        return
       }
-      const anchor = h('span', { ref: anchorRef, 'aria-hidden': 'true', style: styles.anchor })
-      const place = box === undefined ? styles.glow : { ...styles.glow, left: box.x, top: box.y }
-      const overlay = muted === unit
-        ? h('span', { style: styles.pulse, title: t('pulse.pending') },
-            h('span', null, t('pulse.pending')),
-            h('span', { style: styles.pulseClock }, countdownOf(left)))
-        : h('div', { style: place },
-        h('svg', {
-          width: PULSE_W,
-          height: PULSE_H,
-          viewBox: `0 0 ${PULSE_W} ${PULSE_H}`,
-          'aria-hidden': 'true',
-          style: styles.glowSvg,
-        },
-        h('rect', {
-          x: 1, y: 1, width: PULSE_W - 2, height: PULSE_H - 2,
-          rx: PULSE_R, ry: PULSE_R, fill: 'none',
-          style: { stroke: 'rgba(127,127,127,.16)', strokeWidth: 1 },
-        }),
-        h('rect', {
-          x: 1, y: 1, width: PULSE_W - 2, height: PULSE_H - 2,
-          rx: PULSE_R, ry: PULSE_R, fill: 'none',
-          strokeDasharray: `${PULSE_LEN} ${PULSE_LEN}`,
-          strokeLinecap: 'round',
-          style: {
-            stroke,
-            strokeWidth: 2,
-            strokeDashoffset: PULSE_LEN * (1 - ratio),
-            transition: 'stroke-dashoffset 1s linear, stroke 1s linear',
-          },
-        })),
-        h('span', { style: styles.glowTitle }, t('pulse.pending')),
-        h('span', { style: styles.glowClock }, countdownOf(left)),
-        h('div', { style: styles.glowFoot },
-          h('span', { style: { display: 'flex', gap: 12 } },
-            h('button', { type: 'button', style: styles.glowLink, onClick: cancel }, t('pulse.cancel')),
-            h('button', { type: 'button', style: styles.glowLink, onClick: () => setMuted(unit) }, t('pulse.dismiss')))))
-      const floating = typeof createPortal === 'function' && typeof document !== 'undefined'
-        ? createPortal(overlay, document.body)
-        : overlay
-      return h(React.Fragment, null, anchor, floating)
+      const now = Date.now()
+      const at = Date.parse(live.at)
+      const left = Number.isFinite(at) ? Math.max(0, Math.round((at - now) / 1000)) : 0
+      const total = Number.isFinite(Number(live.seconds)) && Number(live.seconds) > 0 ? Number(live.seconds) : 45
+      const ratio = Math.max(0, Math.min(1, left / total))
+      const hue = Math.round(140 * ratio)
+      const box = lastPulseBox !== undefined
+        ? lastPulseBox
+        : { x: Math.round(document.documentElement.clientWidth / 2), y: 92 }
+      const x = `${box.x}px`
+      const y = `${box.y}px`
+
+      if (pulseView.muted === pulseUnit(live)) {
+        els.card.style.display = 'none'
+        els.pill.style.display = 'inline-flex'
+        els.pill.style.left = x
+        els.pill.style.top = y
+        els.pill.textContent = `${t('pulse.pending')} ${countdownOf(left)}`
+        return
+      }
+      els.pill.style.display = 'none'
+      els.card.style.display = 'flex'
+      els.card.style.left = x
+      els.card.style.top = y
+      els.ring.style.stroke = `hsl(${hue} 85% 58%)`
+      els.ring.style.strokeDashoffset = String(PULSE_LEN * (1 - ratio))
+      els.title.textContent = t('pulse.pending')
+      els.clock.textContent = countdownOf(left)
+      els.cancel.textContent = t('pulse.cancel')
+      els.dismiss.textContent = t('pulse.dismiss')
+    }
+
+    function ensurePulseTimer() {
+      if (pulseTimer !== undefined) return
+      pulseTimer = setInterval(paintPulse, 1000)
+    }
+
+    function syncPulse(data, t) {
+      const restarts = Array.isArray(data?.restarts) ? data.restarts : []
+      const now = Date.now()
+      const live = restarts.find(item => item.live === true)
+        ?? restarts.find(item => typeof item.at === 'string' && Date.parse(item.at) > now)
+      pulseView.t = t
+      if (live === undefined) {
+        pulseView.live = undefined
+        if (pulseEls !== undefined) {
+          pulseEls.card.style.display = 'none'
+          pulseEls.pill.style.display = 'none'
+        }
+        return
+      }
+      if (pulseView.live !== undefined && pulseUnit(pulseView.live) !== pulseUnit(live)) {
+        pulseView.muted = undefined
+      }
+      pulseView.live = live
+      ensurePulseEls()
+      ensurePulseTimer()
+      paintPulse()
+    }
+
+    function RestartPulse(props) {
+      const t = typeof props?.t === 'function' ? props.t : activeT
+      const { data } = useSnapshot()
+      React.useEffect(() => {
+        syncPulse(data, t)
+      }, [data, t])
+      return null
     }
 
     function WakeNotice(props) {

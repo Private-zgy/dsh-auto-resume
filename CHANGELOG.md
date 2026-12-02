@@ -5,12 +5,12 @@
 ### 新增
 
 - 会话头部常驻倒计时：一旦排了重启，就在会话流顶部浮一张卡片（大号倒计时 + 进度条 + 取消 / 收起），任何会话都看得见，不用切到「重启续航」标签页；收起后缩成顶部工具位的胶囊，继续走秒。卡片按**会话内容区**（右侧会话栏）居中、贴 header 底边，不是按窗口中心；侧栏折叠或窗口缩放时会重新量。
-- 卡片压在最上层：浮层用 `react-dom` 的 `createPortal` 挂到 `document.body`、`z-index` 给到 `2147483000`（宿主没暴露 `react-dom` 时退回原位渲染）。此前它挂在 header 工具位里，被宿主的层叠上下文困住，会话消息能盖住卡片。
+- 卡片压在最上层：浮层改成插件自己 `document.createElement`、挂到 `document.body` 的原生单例，`z-index` 给到 `2147483000`。此前用 `react-dom` 的 `createPortal`，但宿主只给 client 插件暴露 `react`、没暴露 `react-dom`，`createPortal` 一直是 `undefined`、静默退回原位渲染——卡片仍挂在 header 工具位里，被宿主的层叠上下文和祖先 `transform` 困住，既会被会话消息盖住，切会话时位置也跟着跳。
 - 全局快照轮询：标签页与卡片共用一条 4 秒轮询，多个插槽实例不再各开一份请求。
 - 卡片进度改成沿边流光：换成 SVG `<rect>` 描边环（`stroke-dasharray` 铺满周长、`stroke-dashoffset` 表示剩余比例），色相从绿 `140°` 随剩余时间收敛到红 `0°`。
 - 流光走连续但不卡：JS 每秒只改一次 `stroke-dashoffset`，靠 CSS `transition: 1s linear` 补成连续推进。上一版用 100ms 重绘带 `blur(7px)` + mask 的 `conic-gradient`，每帧都要重新光栅化两层模糊，页面明显卡顿——这条路径已删掉。
 - 倒计时居中：卡片内容改 `alignItems: center`，标题与数字 `textAlign: center`；底部不再显示「剩余 X」那行小字，只留取消/收起。卡片尺寸固定为 300×112，描边周长按 `2(w+h) - 8r + 2πr` 算。
-- 切换会话时卡片不再跳位置：测量改用内容区矩形（不再依赖各实例的 `offsetParent`），并把上一次结果缓存在模块级 `lastPulseBox`；再加 `pulseLocked` 闸门——量准一次就锁住，之后切会话只读缓存、不再重算（各会话头部高度不同，重算就会上下跳），只有窗口 `resize` 才强制重测。同时去掉了 `ResizeObserver`（它会被每次 DOM 变化触发，等于把锁又打开了）。
+- 切换会话时卡片不再跳位置：根因是 `createPortal` 从没生效、卡片仍在 header 内联位置；现在卡片是挂在 `document.body` 的原生单例，`position: fixed` 相对视口，位置与当前会话的 DOM 无关；测量也改成按会话内容区矩形、并缓存在模块级 `lastPulseBox`，`pulseLocked` 量准一次就锁住，只有窗口 `resize` 才重测（不再用 `ResizeObserver`，它会被每次 DOM 变化触发，等于把锁重新打开）。
 
 ### 修复
 
