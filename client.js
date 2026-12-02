@@ -1297,6 +1297,15 @@ window.__ModuleLoader__.load({
     /** resize 只绑一次：卡片是跨会话的单例，重复绑会叠出多个重测。 */
     let pulseBound = false
 
+    /** 原生 DOM 里给 CSS 赋数字是无效的（React 才会自动补 px），这里手动补。 */
+    const UNITLESS = new Set(['opacity', 'zIndex', 'fontWeight', 'lineHeight', 'flex', 'flexGrow', 'flexShrink', 'order', 'zoom', 'aspectRatio'])
+    function applyStyle(el, rules) {
+      for (const [key, value] of Object.entries(rules)) {
+        el.style[key] = typeof value === 'number' && !UNITLESS.has(key) ? `${value}px` : value
+      }
+      return el
+    }
+
     let pulseEls
     let pulseTimer
     let pulseView = { t: undefined, live: undefined, muted: undefined }
@@ -1335,7 +1344,7 @@ window.__ModuleLoader__.load({
       }
 
       const card = document.createElement('div')
-      Object.assign(card.style, styles.glow)
+      applyStyle(card, styles.glow)
       card.style.display = 'none'
       card.setAttribute('data-auto-resume', 'pulse')
 
@@ -1344,7 +1353,7 @@ window.__ModuleLoader__.load({
       svg.setAttribute('height', String(PULSE_H))
       svg.setAttribute('viewBox', `0 0 ${PULSE_W} ${PULSE_H}`)
       svg.setAttribute('aria-hidden', 'true')
-      Object.assign(svg.style, styles.glowSvg)
+      applyStyle(svg, styles.glowSvg)
 
       const base = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
       base.setAttribute('x', '1')
@@ -1372,19 +1381,19 @@ window.__ModuleLoader__.load({
       svg.appendChild(ring)
 
       const title = document.createElement('span')
-      Object.assign(title.style, styles.glowTitle)
+      applyStyle(title, styles.glowTitle)
       const clock = document.createElement('span')
-      Object.assign(clock.style, styles.glowClock)
+      applyStyle(clock, styles.glowClock)
       const foot = document.createElement('div')
-      Object.assign(foot.style, styles.glowFoot)
+      applyStyle(foot, styles.glowFoot)
       const group = document.createElement('span')
-      Object.assign(group.style, { display: 'flex', gap: '12px' })
+      applyStyle(group, { display: 'flex', gap: '12px' })
       const cancel = document.createElement('button')
       cancel.setAttribute('type', 'button')
-      Object.assign(cancel.style, styles.glowLink)
+      applyStyle(cancel, styles.glowLink)
       const dismiss = document.createElement('button')
       dismiss.setAttribute('type', 'button')
-      Object.assign(dismiss.style, styles.glowLink)
+      applyStyle(dismiss, styles.glowLink)
       group.appendChild(cancel)
       group.appendChild(dismiss)
       foot.appendChild(group)
@@ -1395,7 +1404,7 @@ window.__ModuleLoader__.load({
       card.appendChild(foot)
 
       const pill = document.createElement('span')
-      Object.assign(pill.style, styles.pulse)
+      applyStyle(pill, styles.pulse)
       pill.style.position = 'fixed'
       pill.style.zIndex = '2147483000'
       pill.style.transform = 'translateX(-50%)'
