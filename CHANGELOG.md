@@ -10,7 +10,7 @@
 - 卡片进度改成沿边流光：换成 SVG `<rect>` 描边环（`stroke-dasharray` 铺满周长、`stroke-dashoffset` 表示剩余比例），色相从绿 `140°` 随剩余时间收敛到红 `0°`。
 - 流光走连续但不卡：JS 每秒只改一次 `stroke-dashoffset`，靠 CSS `transition: 1s linear` 补成连续推进。上一版用 100ms 重绘带 `blur(7px)` + mask 的 `conic-gradient`，每帧都要重新光栅化两层模糊，页面明显卡顿——这条路径已删掉。
 - 倒计时居中：卡片内容改 `alignItems: center`，标题与数字 `textAlign: center`；底部不再显示「剩余 X」那行小字，只留取消/收起。卡片尺寸固定为 300×112，描边周长按 `2(w+h) - 8r + 2πr` 算。
-- 切换会话时卡片不再跳位置：测量改用内容区矩形（不再依赖各实例的 `offsetParent`），并把上一次结果缓存在模块级 `lastPulseBox`，新实例先用旧值开局再校正。
+- 切换会话时卡片不再跳位置：测量改用内容区矩形（不再依赖各实例的 `offsetParent`），并把上一次结果缓存在模块级 `lastPulseBox`；再加 `pulseLocked` 闸门——量准一次就锁住，之后切会话只读缓存、不再重算（各会话头部高度不同，重算就会上下跳），只有窗口 `resize` 才强制重测。同时去掉了 `ResizeObserver`（它会被每次 DOM 变化触发，等于把锁又打开了）。
 
 ### 修复
 

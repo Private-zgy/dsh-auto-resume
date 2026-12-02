@@ -1301,6 +1301,8 @@ window.__ModuleLoader__.load({
 
     /** 上一次量到的位置：切会话时先用它开局，免得卡片从默认位置闪一下。 */
     let lastPulseBox
+    /** 量准一次就锁住，之后切会话不再重算——各会话头部高度不同，重算就会上下跳。 */
+    let pulseLocked = false
 
     function RestartPulse(props) {
       const t = typeof props?.t === 'function' ? props.t : activeT
@@ -1314,32 +1316,31 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer)
       }, [])
       React.useLayoutEffect(() => {
-        const measure = () => {
-          const el = anchorRef.current
-          const self = el !== null && el !== undefined ? el.getBoundingClientRect() : null
+        const measure = force => {
+          if (force !== true && pulseLocked && lastPulseBox !== undefined) {
+            setBox(lastPulseBox)
+            return
+          }
           const viewport = document.documentElement.clientWidth
           const rect = contentBox()
           const usable = rect !== null && rect !== undefined && rect.width > 200
           const width = usable ? rect.width : viewport
           const left = usable ? rect.left : 0
-          let top = 92
-          if (usable && Number.isFinite(rect.top)) top = rect.top + 10
-          else if (self !== null && self.bottom > 0) top = self.bottom + 10
+          const top = usable && Number.isFinite(rect.top) ? rect.top + 10 : 92
           const next = { x: Math.round(left + width / 2), y: Math.round(top) }
           lastPulseBox = next
+          pulseLocked = true
           setBox(next)
         }
-        measure()
-        const raf = window.requestAnimationFrame(measure)
-        const settle = window.setTimeout(measure, 300)
-        window.addEventListener('resize', measure)
-        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
-        if (observer !== null) observer.observe(document.body)
+        measure(true)
+        const raf = window.requestAnimationFrame(() => measure(true))
+        const settle = window.setTimeout(() => measure(true), 300)
+        const onResize = () => measure(true)
+        window.addEventListener('resize', onResize)
         return () => {
           window.cancelAnimationFrame(raf)
           window.clearTimeout(settle)
-          window.removeEventListener('resize', measure)
-          if (observer !== null) observer.disconnect()
+          window.removeEventListener('resize', onResize)
         }
       }, [])
       if (data === undefined) return null
