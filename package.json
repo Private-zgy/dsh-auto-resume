@@ -39,13 +39,17 @@
     }
   },
   "scripts": {
-    "test": "node scripts/check-client.mjs && node --test test.mjs test/units.test.js test/routes.test.js test/pulse.dom.test.js",
-    "check": "node scripts/check-client.mjs",
-    "lint": "node --check index.js && node --check client.js && node --check src/state.js && node --check src/restart.js && node --check src/routes.js && node --check src/tools.js && node --check scripts/check-client.mjs",
+    "test": "npm run check && node --test test.mjs test/units.test.js test/routes.test.js test/pulse.dom.test.js",
+    "check": "node scripts/build-client.mjs --check && node scripts/check-client.mjs",
+    "lint": "node --check index.js && node --check client.js && node scripts/check-syntax.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "verify": "npm run lint && npm test && npm run smoke"
+    "verify": "npm run lint && npm test && npm run smoke",
+    "build:client": "node scripts/build-client.mjs"
   },
   "engines": {
     "node": ">=24.9.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

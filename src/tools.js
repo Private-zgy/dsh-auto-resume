@@ -202,3 +202,48 @@ export function registerPolicy(ctx) {
   })
 }
 
+/**
+ * 把工具返回值洗成纯 JSON：宿主对输出做无损序列化校验，任何 Date/Symbol/
+ * 类实例/undefined 都会让整次调用失败（`value is not lossless JSON`）。
+ * 洗不掉的字段直接丢掉，宁可少一个字段也不能整条报错。
+ * @param value 任意返回值
+ * @returns 纯 JSON 值
+ */
+export function toPlain(value) {
+  return plainWalk(value, new WeakSet())
+}
+
+/**
+ * 内部递归。`seen` 专治循环引用：ctx / agent 这类对象几乎都是带环的，
+ * 旧版在 JSON.stringify 抛错后直接对 entries 递归，环上会一路走到
+ * RangeError（实测卡住不返回），所以这里先把见过的对象记下来，再遇到就丢。
+ */
+function plainWalk(value, seen) {
+  if (value === undefined || value === null) return value
+  try {
+    return JSON.parse(JSON.stringify(value))
+  } catch {
+    if (typeof value === 'object' && value !== null) {
+      if (seen.has(value)) return undefined
+      seen.add(value)
+    }
+    if (Array.isArray(value)) {
+      return value.map(item => plainWalk(item, seen)).filter(item => item !== undefined)
+    }
+    if (typeof value === 'object') {
+      let entries
+      try {
+        entries = Object.entries(value)
+      } catch {
+        return undefined
+      }
+      const out = {}
+      for (const [key, item] of entries) {
+        const plain = plainWalk(item, seen)
+        if (plain !== undefined) out[key] = plain
+      }
+      return out
+    }
+    return undefined
+  }
+}

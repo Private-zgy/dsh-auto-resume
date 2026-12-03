@@ -260,6 +260,7 @@ export function readRestartMarks(stateDir) {
       if (typeof parsed.sessionId !== 'string' || typeof parsed.unit !== 'string') continue
       if (typeof parsed.at !== 'string') continue
       marks.push({
+        ...(typeof parsed.id === 'string' ? { id: parsed.id } : {}),
         sessionId: parsed.sessionId,
         unit: parsed.unit,
         at: parsed.at,

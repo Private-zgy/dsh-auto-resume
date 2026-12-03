@@ -1,8 +1,9 @@
 /** auto-resume · routes 模块（自 index.js 拆出；导出面保持不变以兼容 test.mjs） */
-import { disarmBySession, readAudit, readRestartMarks, readState, readWaits, snapshot, stateFile } from './state.js'
-import { activeRunner, cancelRestart, clampSeconds, describeBusy, guardVerdict, probeBusy, queryRestartUnits, scheduleRestart, startRestartWait } from './restart.js'
+import { disarmBySession, readAudit, readRestartMarks, readState, snapshot, stateFile } from './state.js'
+import { probeBusy } from './busy.js'
+import { restartService } from './restart.js'
 
-export function registerRoutes(ctx, stateDir, cfg) {
+export function registerRoutes(ctx, stateDir, cfg, restart = restartService(ctx, stateDir, cfg)) {
   if (typeof ctx.inject !== 'function') return
   ctx.inject(['connection'], scoped => {
     const register = route => scoped.effect(
@@ -15,7 +16,7 @@ export function registerRoutes(ctx, stateDir, cfg) {
       requestBody: 'buffered',
       fetch: async () => {
         const data = snapshot(stateDir, cfg)
-        const units = await queryRestartUnits(cfg)
+        const { units, task } = await restart.state()
         const live = units ?? []
         const liveNames = new Set(live.filter(row => row.active === 'active').map(row => row.unit))
         const restarts = readRestartMarks(stateDir).map(mark => ({
@@ -23,7 +24,7 @@ export function registerRoutes(ctx, stateDir, cfg) {
           live: liveNames.has(mark.unit),
         }))
         const busy = probeBusy(ctx, '')
-        const waits = readWaits(stateDir)
+        const waits = task?.phase === 'waiting' ? [task] : []
         // 本题宿主进程的启动时刻：页面上要能回答「上次什么时候重启的、已经跑了多久」。
         const uptimeSeconds = Math.max(0, Math.round(process.uptime()))
         const serverNow = Date.now()
@@ -35,6 +36,7 @@ export function registerRoutes(ctx, stateDir, cfg) {
           restartUnits: live,
           restartUnitsAvailable: units !== undefined,
           restarts,
+          task,
           busy,
           waits,
           audit: readAudit(stateDir, 20),
@@ -55,34 +57,10 @@ export function registerRoutes(ctx, stateDir, cfg) {
           return Response.json({ ok: false, error: 'bad-json' }, { status: 400 })
         }
         try {
-          const seconds = clampSeconds(body?.delaySeconds, cfg.restartDelaySeconds)
-          const sessionId = body?.sessionId
-          const busy = probeBusy(ctx, sessionId)
-          const verdict = guardVerdict(cfg, busy)
-          const force = body?.force === true
-          if (verdict === 'block' && !force) {
-            return Response.json({
-              ok: false,
-              reason: 'busy',
-              guarded: 'block',
-              busy,
-              message: describeBusy(busy),
-            }, { status: 409 })
-          }
-          if (verdict === 'wait' && !force) {
-            const waiting = startRestartWait({ cfg, ctx, stateDir, sessionId, seconds, run: activeRunner })
-            return Response.json({
-              ok: true,
-              reason: 'waiting',
-              guarded: 'wait',
-              busy,
-              waitUntil: waiting.deadline,
-              seconds,
-              message: `有 ${busy.length} 个会话在忙（${describeBusy(busy)}），先等着；它们一空就在 ${seconds} 秒后重启，最多等到 ${waiting.deadline}。`,
-            })
-          }
-          const manual = body?.manual === true
-          const result = await scheduleRestart(cfg, activeRunner, { sessionId, seconds, stateDir, force, manual })
+          const result = await restart.request({
+            sessionId: body?.sessionId, seconds: body?.delaySeconds,
+            force: body?.force === true, manual: body?.manual === true,
+          })
           return Response.json(result, { status: result.ok ? 200 : 409 })
         } catch (error) {
           return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
@@ -101,7 +79,7 @@ export function registerRoutes(ctx, stateDir, cfg) {
           return Response.json({ ok: false, error: 'bad-json' }, { status: 400 })
         }
         try {
-          const result = await cancelRestart(cfg, activeRunner, body?.sessionId, stateDir)
+          const result = await restart.cancel(body?.sessionId, body?.taskId)
           return Response.json(result, { status: result.ok ? 200 : 409 })
         } catch (error) {
           return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
@@ -120,10 +98,10 @@ export function registerRoutes(ctx, stateDir, cfg) {
           return Response.json({ ok: false, error: 'bad-json' }, { status: 400 })
         }
         try {
-          const sessionId = body?.sessionId
-          const seconds = clampSeconds(body?.delaySeconds, cfg.restartDelaySeconds)
-          const waiting = startRestartWait({ cfg, ctx, stateDir, sessionId, seconds, run: activeRunner })
-          return Response.json({ ok: true, ...waiting })
+          const result = await restart.request({
+            sessionId: body?.sessionId, seconds: body?.delaySeconds, wait: true, manual: body?.manual === true,
+          })
+          return Response.json(result, { status: result.ok ? 200 : 409 })
         } catch (error) {
           return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
         }
