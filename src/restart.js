@@ -69,7 +69,7 @@ export async function scheduleRestart(cfg, run, options) {
   // 全局只允许一次排着的重启：别的会话已经排了就不再叠第二个。
   const existing = await queryRestartUnits(cfg, execute)
   if (existing === undefined) return { ok: false, reason: 'state-unavailable' }
-  const live = existing.filter(row => row.unit.endsWith('.timer') && row.active === 'active')
+  const live = existing.filter(row => row.unit.endsWith('.timer') && WHILE_SCHEDULED.includes(row.active))
   if (live.length > 0) {
     const owner = readRestartMarks(options?.stateDir ?? '').find(mark => mark.unit === live[0].unit)
     return {
@@ -126,13 +126,14 @@ export async function scheduleRestart(cfg, run, options) {
 
   if (options?.maySchedule?.() === false) return { ok: false, reason: 'cancelled' }
   const { command, args } = restartArgv(cfg, seconds, unit)
-  const at = localIso(new Date(Date.now() + seconds * 1000))
   try {
     await execute(command, args)
   } catch (error) {
     const detail = error?.stderr ? String(error.stderr).trim() : (error?.message ?? String(error))
     return { ok: false, reason: 'command-failed', unit: `${unit}.timer`, detail }
   }
+  const now = new Date()
+  const at = localIso(new Date(now.getTime() + seconds * 1000))
   say(`已排重启：${unit}.timer → ${seconds}s 后（${at}）`)
   if (typeof options?.stateDir === 'string' && options.stateDir !== '') {
     try {
@@ -142,7 +143,7 @@ export async function scheduleRestart(cfg, run, options) {
         unit: `${unit}.timer`,
         at,
         // at 是"将来执行"的时刻，冷却得按"什么时候排的"算，否则时间差永远是负的。
-        scheduledAt: localIso(),
+        scheduledAt: localIso(now),
         seconds,
       })
     } catch {
@@ -170,7 +171,7 @@ export async function cancelTimer(cfg, run, sessionId, stateDir = '', timer = `$
     cancelled = true
   } catch {
     const remaining = await queryRestartUnits(cfg, execute)
-    if (remaining === undefined || remaining.some(row => row.unit === timer && row.active === 'active')) {
+    if (remaining === undefined || remaining.some(row => row.unit === timer && WHILE_SCHEDULED.includes(row.active))) {
       return { ok: false, reason: 'cancel-failed', cancelled, waitCancelled: false, unit: timer }
     }
   }
@@ -211,6 +212,7 @@ function createCoordinator(ctx, stateDir, cfg) {
   let timer
   let scheduling
   let cancelling
+  let lastUnits
   let disposed = false
 
   function transition(phase, fields = {}) {
@@ -253,7 +255,7 @@ function createCoordinator(ctx, stateDir, cfg) {
       if (task?.phase === 'scheduled' && task.unit === live.unit) return task
       if (task?.phase === 'waiting') stopPolling()
       task = live
-    } else if (task?.phase === 'scheduled' && units && (!task.at || Date.parse(task.at) <= Date.now())) {
+    } else if (task?.phase === 'scheduled' && units) {
       transition('finished')
     } else if (!task && units === undefined) {
       const mark = readRestartMarks(stateDir).find(mark => Date.parse(mark.at) > Date.now())
@@ -264,8 +266,8 @@ function createCoordinator(ctx, stateDir, cfg) {
 
   function duplicate(busy) {
     return {
-      ok: false, reason: task.phase === 'scheduled' ? 'already-scheduled' : 'restart-in-progress',
-      task, busy, unit: task.unit, at: task.at, by: task.sessionId,
+      ok: false, reason: task?.phase === 'scheduled' ? 'already-scheduled' : 'restart-in-progress',
+      task, busy, unit: task?.unit, at: task?.at, by: task?.sessionId,
     }
   }
 
@@ -283,8 +285,7 @@ function createCoordinator(ctx, stateDir, cfg) {
       transition('scheduled', { unit: result.unit, at: result.at })
       audit('restart', options.force ? 'forced' : 'scheduled')
     } else if (result.reason === 'already-scheduled') {
-      const units = result.existing.map(unit => ({ unit, active: 'active' }))
-      task = knownTimer(units.filter(row => row.unit === result.unit))
+      task = knownTimer([{ unit: result.unit, active: 'active' }])
     } else {
       transition(result.reason === 'cancelled' ? 'cancelled' : 'failed', { reason: result.reason })
       audit('restart', result.reason)
@@ -326,30 +327,35 @@ function createCoordinator(ctx, stateDir, cfg) {
   function start(options, busy, wait, run = activeRunner) {
     assertSession(options.sessionId)
     if (disposed) return { ok: false, reason: 'unavailable', busy, task }
-    if (task?.phase === 'scheduled' && Date.parse(task.at) <= Date.now()) transition('finished')
-    if (activePhases.has(task?.phase)) return duplicate(busy)
+    if (cancelling || activePhases.has(task?.phase)) return duplicate(busy)
     if (!cfg.allowScheduleRestart) return { ok: false, reason: 'disabled', busy, task }
 
     const seconds = clampSeconds(options.seconds, cfg.restartDelaySeconds)
     task = { id: randomUUID(), sessionId: options.sessionId, seconds, startedAt: localIso() }
     const request = { ...options, seconds }
     if (wait) {
-      return { ok: true, reason: 'waiting', guarded: 'wait', busy, waitUntil: undefined, ...beginWait(request, run) }
+      const waiting = beginWait(request, run)
+      return { ok: true, reason: 'waiting', guarded: 'wait', busy, waitUntil: waiting.deadline, ...waiting }
     }
     return schedule(request, run).then(result => ({ ...result, busy }))
   }
 
   return {
     async state() {
+      if (scheduling || cancelling) return { units: lastUnits, task }
       const before = task
       const units = await queryRestartUnits(cfg)
-      return { units, task: before === task ? observe(units) : task }
+      if (before !== task) return { units: lastUnits, task }
+      lastUnits = units
+      return { units, task: observe(units) }
     },
     async request(options) {
+      assertSession(options.sessionId)
       const busy = probeBusy(ctx, options.sessionId)
-      if (activePhases.has(task?.phase) && task?.phase !== 'scheduled') return duplicate(busy)
+      if (task?.phase === 'scheduled' && (!task.at || Date.parse(task.at) <= Date.now())) await this.state()
+      if (cancelling || activePhases.has(task?.phase)) return duplicate(busy)
       const verdict = guardVerdict(cfg, busy)
-      if (verdict === 'block' && options.force !== true) {
+      if (verdict === 'block' && options.force !== true && options.wait !== true) {
         audit('restart', 'blocked', options.sessionId)
         return { ok: false, reason: 'busy', guarded: 'block', busy, message: describeBusy(busy), task }
       }
@@ -375,23 +381,18 @@ function createCoordinator(ctx, stateDir, cfg) {
       const previous = task
       const unit = task?.phase === 'scheduled' ? task.unit : undefined
       if (task) transition('cancelling')
+      let scheduled
       const operation = async () => {
-        const scheduled = await pending
+        scheduled = await pending
         if (scheduled?.reason === 'cancelled') return { ok: true, cancelled: false, waitCancelled: false }
         return cancelTimer(cfg, activeRunner, sessionId, stateDir, unit ?? scheduled?.unit)
       }
       cancelling = operation()
-      let result
-      try {
-        result = await cancelling
-      } finally {
-        cancelling = undefined
-      }
+      const result = await cancelling.finally(() => { cancelling = undefined })
       if (task?.phase === 'cancelling') {
         if (result.ok) transition('cancelled')
         else if (previous.phase === 'scheduled' || pending) {
-          const scheduled = await pending
-          transition('scheduled', { unit: scheduled?.unit ?? unit, at: scheduled?.at ?? previous.at, reason: result.reason })
+          transition('scheduled', { unit: scheduled?.unit ?? result.unit, at: scheduled?.at ?? previous.at, reason: result.reason })
         } else task = previous
       }
       audit('cancel', result.ok ? 'cancelled' : result.reason, sessionId)
@@ -407,6 +408,7 @@ function createCoordinator(ctx, stateDir, cfg) {
       disposed = true
       stopPolling()
       if (task?.phase === 'waiting') transition('cancelled')
+      return cancelling ?? scheduling
     },
   }
 }
@@ -418,8 +420,12 @@ export function restartService(ctx, stateDir, cfg) {
     coordinators.set(key, service)
     const dispose = service.dispose
     service.dispose = () => {
-      dispose()
-      if (coordinators.get(key) === service) coordinators.delete(key)
+      const release = () => {
+        if (coordinators.get(key) === service) coordinators.delete(key)
+      }
+      const pending = dispose()
+      if (pending) void pending.then(release, release)
+      else release()
     }
   }
   return coordinators.get(key)
