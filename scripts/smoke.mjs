@@ -58,7 +58,7 @@ const bootCtx = {
     sessions: { flush: async () => true },
   })[key],
 }
-const bootCfg = normalizeConfig({ stateDir: dir, delaySeconds: 0 })
+const bootCfg = normalizeConfig({ stateDir: dir, delaySeconds: 0, rearmAfterWake: true })
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 armBootResume({ ctx: bootCtx, cfg: bootCfg, logger: bootCtx.logger }, notePath)
@@ -106,10 +106,14 @@ assert.equal(cancelled.ok, true, '取消失败')
 console.log(`flow: 排上 → 连排被拒（${again.reason}，还剩 ${again.remainSeconds}s）→ 取消成功`)
 
 // ── 回归：便条权限必须是 0600（便条里可能写着路径与待办）──
-const { statSync } = await import('node:fs')
-const noteMode = statSync(stateFile(dir, 'smoke-sess')).mode & 0o777
-assert.equal(noteMode, 0o600, `便条权限应为 600，实际 ${noteMode.toString(8)}`)
-console.log('perm: 便条 0600 ✓')
+if (process.platform === 'win32') {
+  console.log('perm: Windows 不提供 POSIX 文件权限位，跳过 0600 检查')
+} else {
+  const { statSync } = await import('node:fs')
+  const noteMode = statSync(stateFile(dir, 'smoke-sess')).mode & 0o777
+  assert.equal(noteMode, 0o600, `便条权限应为 600，实际 ${noteMode.toString(8)}`)
+  console.log('perm: 便条 0600 ✓')
+}
 
 setRestartRunner(null)
 console.log('SMOKE OK')

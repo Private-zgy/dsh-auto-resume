@@ -1,7 +1,6 @@
 /** auto-resume · routes 模块（自 index.js 拆出；导出面保持不变以兼容 test.mjs） */
-import { join } from 'node:path'
 import { disarmBySession, readAudit, readRestartMarks, readState, readWaits, snapshot, stateFile } from './state.js'
-import { activeRunner, cancelRestart, clampSeconds, describeBusy, guardVerdict, listRestartUnits, probeBusy, scheduleRestart, startRestartWait } from './restart.js'
+import { activeRunner, cancelRestart, clampSeconds, describeBusy, guardVerdict, probeBusy, queryRestartUnits, scheduleRestart, startRestartWait } from './restart.js'
 
 export function registerRoutes(ctx, stateDir, cfg) {
   if (typeof ctx.inject !== 'function') return
@@ -16,7 +15,8 @@ export function registerRoutes(ctx, stateDir, cfg) {
       requestBody: 'buffered',
       fetch: async () => {
         const data = snapshot(stateDir, cfg)
-        const live = await listRestartUnits(cfg)
+        const units = await queryRestartUnits(cfg)
+        const live = units ?? []
         const liveNames = new Set(live.filter(row => row.active === 'active').map(row => row.unit))
         const restarts = readRestartMarks(stateDir).map(mark => ({
           ...mark,
@@ -26,11 +26,14 @@ export function registerRoutes(ctx, stateDir, cfg) {
         const waits = readWaits(stateDir)
         // 本题宿主进程的启动时刻：页面上要能回答「上次什么时候重启的、已经跑了多久」。
         const uptimeSeconds = Math.max(0, Math.round(process.uptime()))
+        const serverNow = Date.now()
         return Response.json({
           ...data,
-          bootAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
+          serverNow,
+          bootAt: new Date(serverNow - uptimeSeconds * 1000).toISOString(),
           uptimeSeconds,
           restartUnits: live,
+          restartUnitsAvailable: units !== undefined,
           restarts,
           busy,
           waits,
@@ -99,7 +102,7 @@ export function registerRoutes(ctx, stateDir, cfg) {
         }
         try {
           const result = await cancelRestart(cfg, activeRunner, body?.sessionId, stateDir)
-          return Response.json(result)
+          return Response.json(result, { status: result.ok ? 200 : 409 })
         } catch (error) {
           return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
         }

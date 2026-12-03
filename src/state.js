@@ -472,6 +472,7 @@ export function snapshot(stateDir, cfg) {
       delaySeconds: cfg.delaySeconds,
       allowScheduleRestart: cfg.allowScheduleRestart,
       restartDelaySeconds: cfg.restartDelaySeconds,
+      waitPollSeconds: cfg.waitPollSeconds,
       restartUnitPrefix: cfg.restartUnitPrefix,
       serviceUnit: cfg.serviceUnit,
     },

@@ -914,7 +914,9 @@ test('安全边界：延迟秒数被夹在 1 秒到 2 小时', () => {
   assert.equal(t.clampSeconds(undefined, NaN), 45)
 })
 
-test('安全边界：便条落盘是 0600、目录是 0700', () => {
+test('安全边界：便条落盘是 0600、目录是 0700', {
+  skip: process.platform === 'win32' && 'Windows 不提供 POSIX 文件权限位',
+}, () => {
   const dir = tmp()
   const file = t.writeStateTo(dir, { sessionId: 'perm-test', note: 'x', checks: [] })
   const fileMode = mod.testing.writeState && statMode(file)

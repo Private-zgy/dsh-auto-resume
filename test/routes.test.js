@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -81,4 +81,45 @@ test('路由：bad-json 走 400 而不是 500', async () => {
   const res = await route.fetch({ json: async () => { throw new Error('nope') } })
   assert.equal(res.status, 400)
   assert.equal((await res.json()).error, 'bad-json')
+})
+
+test('路由：查询全局 timer，取消失败时保留正在运行的倒计时', async context => {
+  const dir = mkdtempSync(join(tmpdir(), 'auto-resume-routes-'))
+  context.after(() => {
+    t.setRestartRunner(undefined)
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const cfg = t.normalizeConfig({ restartGuard: 'off' })
+  const unit = `${cfg.restartUnitPrefix}.timer`
+  let active = false
+  let allowCancel = false
+  t.setRestartRunner(async (command, args) => {
+    if (command === 'systemctl') {
+      return { stdout: active && args.includes(unit) ? `${unit} loaded active waiting restart` : '' }
+    }
+    if (args.includes('systemd-run')) active = true
+    if (args.includes('stop')) {
+      if (!allowCancel) throw new Error('stop failed')
+      active = false
+    }
+    return { stdout: '' }
+  })
+
+  const { ctx, routes } = ctxWithRoutes()
+  registerRoutes(ctx, dir, cfg)
+  const state = () => routes.get('/api/auto-resume.state').fetch().then(response => response.json())
+  const restart = routes.get('/api/auto-resume.restart').fetch
+  const cancel = routes.get('/api/auto-resume.cancel').fetch
+  const body = req({ sessionId: 'sess-a' })
+
+  assert.equal((await restart(body)).status, 200)
+  const before = await state()
+  assert.equal(before.restartUnitsAvailable, true)
+  assert.equal(before.restarts[0].live, true)
+  assert.equal((await restart(body)).status, 409)
+  assert.equal((await cancel(body)).status, 409)
+  assert.deepEqual((await state()).restarts, before.restarts)
+  allowCancel = true
+  assert.equal((await cancel(body)).status, 200)
+  assert.deepEqual((await state()).restarts, [])
 })

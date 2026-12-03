@@ -479,13 +479,15 @@ export function apply(ctx, rawConfig) {
         }
         const result = await cancelRestart(cfg, activeRunner, callerId, stateDir)
         return {
-          ok: true,
+          ok: result.ok,
           action,
           sessionId: callerId,
           restartUnit: result.unit,
-          message: result.cancelled
-            ? `已取消本会话排的重启（${result.unit}）。便条还在，需要一起撤就再调 action=disarm。`
-            : `本会话没有排着的重启（${result.unit} 没在跑）。`,
+          message: !result.ok
+            ? `无法确认 ${result.unit} 已取消，请检查重启状态。`
+            : result.cancelled
+              ? `已取消全局重启（${result.unit}）。便条还在，需要一起撤就再调 action=disarm。`
+              : result.waitCancelled ? '已取消本会话的等待。' : `没有排着的重启（${result.unit} 没在跑）。`,
         }
       }
 

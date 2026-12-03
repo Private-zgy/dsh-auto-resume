@@ -1,117 +1,143 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-/**
- * 卡片是原生 DOM，不渲染 React，所以可以拿最小 DOM stub 真跑一遍：
- * 加载 client bundle、执行 apply、拿到 RestartPulse 组件、喂一份「别的会话排了重启」的快照，
- * 断言卡片真的被建出来、显示出来、并且描边进度有值。
- *
- * 上一版取消按钮和 activeRunner 都是这么漏掉的（只跑语法和单测，没真驱动一次）。
- */
-const makeEl = tag => ({
-  tagName: tag,
-  children: [],
-  style: {},
-  attrs: {},
-  disabled: false,
-  textContent: '',
-  setAttribute(key, value) { this.attrs[key] = value },
-  appendChild(child) { this.children.push(child); return child },
-  addEventListener() {},
-  getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
-})
-
-test('卡片：别的会话排了重启，原生卡片会被建出来并显示', async t => {
-  const realSetTimeout = globalThis.setTimeout
-  const realSetInterval = globalThis.setInterval
-  // 轮询与绘制的长定时器会把测试进程挂住；400ms 的量测重试要留着。
-  globalThis.setTimeout = (fn, ms, ...rest) => (ms > 1000 ? 0 : realSetTimeout(fn, ms, ...rest))
-  globalThis.setInterval = () => 0
-  t.after(() => {
-    globalThis.setTimeout = realSetTimeout
-    globalThis.setInterval = realSetInterval
-  })
-
-  const body = makeEl('body')
-  const content = makeEl('div')
-  content.getBoundingClientRect = () => ({ left: 220, top: 60, width: 900, height: 700 })
-  body.children.push(content)
-
-  globalThis.document = {
-    body,
-    documentElement: { clientWidth: 1440 },
-    createElement: makeEl,
-    createElementNS: (_ns, tag) => makeEl(tag),
-    querySelector: () => null,
+function renderWithHooks(component) {
+  const hooks = []
+  return {
+    render(props) {
+      let index = 0
+      const effects = []
+      react.useState = initial => {
+        const i = index++
+        const state = hooks[i] ??= { value: initial }
+        return [state.value, next => {
+          state.value = typeof next === 'function' ? next(state.value) : next
+        }]
+      }
+      react.useEffect = (effect, deps) => {
+        const i = index++
+        const previous = hooks[i]
+        if (previous !== undefined && deps.every((dep, j) => dep === previous.deps[j])) return
+        effects.push(() => {
+          previous?.cleanup?.()
+          hooks[i] = { deps, cleanup: effect() }
+        })
+      }
+      const tree = component(props)
+      for (const effect of effects) effect()
+      return tree
+    },
+    unmount() {
+      for (const hook of hooks) hook?.cleanup?.()
+    },
   }
+}
 
-  const restarts = [{
-    sessionId: 'session-other',
-    unit: 'dsh-restart-auto.timer',
-    at: new Date(Date.now() + 45_000).toISOString(),
-    seconds: 45,
-    live: true,
-  }]
-  globalThis.fetch = async () => ({
-    ok: true,
-    json: async () => ({ entries: [], config: {}, restarts, busy: [], waits: [], audit: [] }),
+const react = {
+  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+  useCallback: fn => fn,
+}
+
+function find(tree, matches) {
+  if (tree == null || typeof tree !== 'object') return undefined
+  if (matches(tree)) return tree
+  for (const child of tree.children) {
+    const node = find(child, matches)
+    if (node !== undefined) return node
+  }
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve))
+
+test('浮层与标签页共享倒计时，收起可恢复，取消失败后仍可重试', async t => {
+  const clockSkew = 300_000
+  let now = Date.parse('2026-12-03T00:00:00Z') + clockSkew
+  t.mock.method(Date, 'now', () => now)
+  const unit = 'dsh-restart-auto.timer'
+  const restart = { sessionId: 'session-a', unit, at: new Date(now - clockSkew + 45_000).toISOString(), seconds: 45 }
+  const snapshot = {
+    entries: [], config: { restartDelaySeconds: 45 }, restarts: [],
+    restartUnitsAvailable: true, restartUnits: [],
+  }
+  let deferSnapshot = false
+  let allowCancel = false
+  t.mock.method(globalThis, 'fetch', async (route, options) => {
+    switch (route) {
+      case '/api/auto-resume.state':
+        if (deferSnapshot) return new Promise(() => {})
+        return Response.json({ ...snapshot, serverNow: now - clockSkew })
+      case '/api/auto-resume.restart':
+        return Response.json({ ok: true, ...restart })
+      case '/api/auto-resume.cancel':
+        assert.equal(JSON.parse(options.body).sessionId, restart.sessionId)
+        if (!allowCancel) return Response.json({ ok: false }, { status: 409 })
+        snapshot.restarts = []
+        snapshot.restartUnits = []
+        return Response.json({ ok: true, cancelled: true })
+      default:
+        throw new Error(`Unexpected route: ${route}`)
+    }
   })
 
-  let captured
-  globalThis.window = { __ModuleLoader__: { load(def) { captured = def } } }
+  let bundle
+  globalThis.window = { __ModuleLoader__: { load(definition) { bundle = definition } } }
+  t.after(() => { delete globalThis.window })
   await import('../client.js')
-  assert.equal(captured?.id, '@local/auto-resume')
-
-  const fakeReact = {
-    createElement: (...args) => ({ args }),
-    Fragment: Symbol('fragment'),
-    useState: init => [typeof init === 'function' ? init() : init, () => {}],
-    useEffect: fn => { fn() },
-    useLayoutEffect: fn => { fn() },
-    useRef: value => ({ current: value }),
-    useMemo: fn => fn(),
-    useCallback: fn => fn(),
-  }
-
-  const mod = captured.factory(name => {
-    if (name === 'react') return fakeReact
-    throw new Error(`unexpected require: ${name}`)
-  })
-
-  let Pulse
-  const ctx = {
-    effect: fn => { fn() },
-    locale: { register() {}, bind: () => key => key },
+  const slots = new Map()
+  const translate = key => key
+  bundle.factory(() => react).apply({
+    effect: fn => fn(),
+    locale: { register() {}, bind: () => translate },
     slots: {
       inject: (_name, fn) => fn(),
-      register: (def, component) => {
-        if (def.id === 'auto-resume-pulse') Pulse = component
-        return {}
-      },
+      register: (options, component) => slots.set(options.name, component),
     },
-    uiConversation: { userText: { register: () => ({}) } },
-  }
-  mod.apply(ctx)
-  assert.equal(typeof Pulse, 'function', '应注册 conversation.session.header.utilities 卡片')
+    uiConversation: { userText: { register() {} } },
+  })
 
-  Pulse({ t: key => key })
-  await new Promise(resolve => setTimeout(resolve, 20))
-  Pulse({ t: key => key })
+  const pulse = renderWithHooks(slots.get('shell.overlay'))
+  const tab = renderWithHooks(slots.get('conversation.view'))
+  t.after(() => { pulse.unmount(); tab.unmount() })
+  const renderPulse = () => pulse.render({ t: translate })
+  const renderTab = () => tab.render({ t: translate, sessionId: restart.sessionId })
 
-  const card = body.children.find(el => el.attrs['data-auto-resume'] === 'pulse')
-  assert.ok(card !== undefined, '卡片应被 append 到 document.body（而不是留在插槽里）')
-  assert.equal(card.style.display, 'flex', '有 timer 时应显示')
-  assert.equal(card.style.left, '670px', '应居中到内容区（220 + 900/2）')
-  assert.equal(card.style.top, '70px', '应贴在内容区顶边 + 10')
-  // 原生 DOM 不补 px：width/height/borderRadius 必须是带单位的字符串，否则背景只裹住文字。
-  assert.equal(card.style.width, '300px', '卡片宽度要带单位')
-  assert.equal(card.style.height, '124px', '卡片高度要带单位')
-  assert.equal(card.style.borderRadius, '14px', '圆角要带单位')
-  assert.equal(card.style.gap, '4px', 'gap 要带单位')
-  assert.equal(String(card.style.zIndex), '2147483000', 'zIndex 不能带单位')
+  assert.equal(renderPulse(), null)
+  await settle()
+  deferSnapshot = true
+  const schedule = find(renderTab(), node => node.props.label === 'action.restartAfter')
+  await schedule.props.onClick()
+  let card = renderPulse()
+  assert.equal(card.props['data-auto-resume'], 'pulse')
+  assert.ok(find(card, node => node.children.includes('00:45')))
+  assert.ok(find(renderTab(), node => node.children.includes('00:45')))
 
-  const svg = card.children[0]
-  const ring = svg.children[1]
-  assert.ok(Number(ring.style.strokeDashoffset) >= 0, '描边应有剩余量')
-  assert.ok(typeof ring.style.stroke === 'string' && ring.style.stroke.startsWith('hsl('), '描边颜色应按比例算')
+  now += 2000
+  card = renderPulse()
+  assert.ok(find(card, node => node.children.includes('00:43')))
+  assert.ok(find(card, node => node.props.strokeDashoffset > 0))
+  find(card, node => node.children.includes('pulse.dismiss')).props.onClick()
+  const pill = renderPulse()
+  assert.equal(pill.props['data-auto-resume'], 'pulse-pill')
+  pill.props.onClick()
+
+  deferSnapshot = false
+  snapshot.restarts = [{ ...restart, live: true }]
+  snapshot.restartUnits = [{ unit, active: 'active' }]
+  await find(renderPulse(), node => node.children.includes('pulse.cancel')).props.onClick()
+  await settle()
+  now += 1000
+  card = renderPulse()
+  assert.ok(find(card, node => node.props.role === 'alert' && node.children.includes('pulse.cancelFail')))
+  assert.ok(find(card, node => node.children.includes('00:42')))
+
+  allowCancel = true
+  await find(card, node => node.children.includes('pulse.cancel')).props.onClick()
+  assert.equal(renderPulse(), null)
+  assert.ok(find(renderTab(), node => node.children.includes('hero.idle')))
+
+  // 同步后的历史记账即使到点时间还在未来，也不能让浮层回来。
+  snapshot.restarts = [{ ...restart, live: false }]
+  await find(renderTab(), node => node.children.includes('action.reload')).props.onClick()
+  await settle()
+  assert.equal(renderPulse(), null)
 })

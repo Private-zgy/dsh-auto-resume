@@ -61,7 +61,7 @@ auto_resume({ action: 'restart', note: '...', checks: '...', restartDelaySeconds
 - **重启**：没排过就「现在重启」；有会话在忙时多一个「等空闲后重启」（挂等待，不打断别人）；排上了就显示「N 秒后重启 dsh」每秒倒数、谁排的，配「取消重启」和「撤销便条」；等待中也显示「最多再等 N 秒」
 - 其它会话挂着的便条，只读 + 一键撤销
 
-数据来自四条 Host 路由（`GET /api/auto-resume.state`、`POST /api/auto-resume.disarm|restart|cancel`），页面每 4 秒刷一次、倒计时每秒走。headless 下没有 `connection` 服务，这些路由不注册，插件照常工作，只是没有面板。
+标签页和 `shell.overlay` 的全局倒计时共用 `GET /api/auto-resume.state`，每 4 秒刷新状态，每秒更新倒计时。浮层居中显示，收起后可点胶囊展开。写操作使用 `POST /api/auto-resume.disarm|restart|wait|cancel`。这些路由需要 Host 提供 `connection` 服务。
 
 便条用到 70% 有效期时，还会在这个会话里插一条提示（同一条便条只响一次）：要么现在重启，要么撤掉，别留一张会作废的票。
 

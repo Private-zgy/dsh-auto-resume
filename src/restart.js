@@ -93,15 +93,20 @@ export function restartArgv(cfg, seconds, unit) {
  * @returns [{ unit, active, state, description }]
  */
 export async function listRestartUnits(cfg, run = activeRunner) {
+  return await queryRestartUnits(cfg, run) ?? []
+}
+
+export async function queryRestartUnits(cfg, run = activeRunner) {
   const execute = typeof run === 'function' ? run : activeRunner
   let stdout = ''
   try {
     const result = await execute('systemctl', [
-      'list-units', '--all', '--no-legend', '--plain', `${cfg.restartUnitPrefix}-*`,
+      'list-units', '--all', '--no-legend', '--plain',
+      `${cfg.restartUnitPrefix}.timer`, `${cfg.restartUnitPrefix}.service`, `${cfg.restartUnitPrefix}-*`,
     ])
     stdout = result.stdout
   } catch {
-    return []
+    return undefined
   }
   const rows = []
   for (const line of stdout.split('\n')) {
@@ -267,12 +272,17 @@ export async function cancelRestart(cfg, run, sessionId, stateDir = '') {
     throw new Error('拿不到会话 id，没法定位重启任务。')
   }
   const unit = globalRestartUnit(cfg)
+  const timer = `${unit}.timer`
+  const waitCancelled = stopRestartWait(sessionId, stateDir)
   let cancelled = false
   try {
-    await execute('sudo', ['-n', 'systemctl', 'stop', `${unit}.timer`])
+    await execute('sudo', ['-n', 'systemctl', 'stop', timer])
     cancelled = true
   } catch {
-    cancelled = false
+    const remaining = await queryRestartUnits(cfg, execute)
+    if (remaining === undefined || remaining.some(row => row.unit === timer && row.active === 'active')) {
+      return { ok: false, reason: 'cancel-failed', cancelled, waitCancelled, unit: timer }
+    }
   }
   for (const suffix of ['.timer', '.service']) {
     try {
@@ -281,7 +291,6 @@ export async function cancelRestart(cfg, run, sessionId, stateDir = '') {
       // 没有这个单元就没什么可清的，忽略。
     }
   }
-  stopRestartWait(sessionId, stateDir)
   if (typeof stateDir === 'string' && stateDir !== '') {
     for (const file of [globalRestartFile(stateDir), restartMarkFile(stateDir, sessionId)]) {
       try {
@@ -292,7 +301,7 @@ export async function cancelRestart(cfg, run, sessionId, stateDir = '') {
     }
   }
   if (cancelled) say(`已取消重启：${unit}.timer`)
-  return { ok: true, cancelled, unit: `${unit}.timer` }
+  return { ok: true, cancelled, waitCancelled, unit: timer }
 }
 
 /** 正在等空闲的那些 waiter：sessionId → { timer, deadline, seconds }。 */
