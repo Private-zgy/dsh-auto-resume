@@ -792,31 +792,28 @@ var autoResumeClient = (() => {
       ...anchor,
       display: "inline-flex",
       alignItems: "center",
+      justifyContent: "center",
       gap: 6,
       padding: "3px 10px",
       borderRadius: 999,
       fontSize: 11.5,
       lineHeight: 1.45,
-      whiteSpace: "nowrap",
-      color: "var(--dsw-alias-state-warn-label, #e8b339)",
-      background: "rgba(232,179,57,.10)",
-      border: "1px solid rgba(232,179,57,.32)",
+      fontVariantNumeric: "tabular-nums",
+      whiteSpace: "normal",
       userSelect: "none",
       cursor: "pointer"
     },
     glow: {
       ...anchor,
-      width: PULSE_W,
-      height: PULSE_H,
+      width: 320,
+      minHeight: `min(${PULSE_H}px, var(--ar-card-height))`,
       padding: "12px 18px 10px",
       borderRadius: 14,
-      background: "linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 62%), var(--dsw-alias-bg-layer-2, #1b1b1e)",
-      boxShadow: "0 22px 56px rgba(0,0,0,.52), inset 0 0 0 1px rgba(255,255,255,.055)",
       display: "flex",
       flexDirection: "column",
       alignItems: "center",
-      justifyContent: "center",
-      gap: 4
+      gap: 4,
+      overflow: "auto"
     },
     glowTitle: {
       display: "flex",
@@ -826,7 +823,7 @@ var autoResumeClient = (() => {
       fontWeight: 500,
       letterSpacing: ".09em",
       textAlign: "center",
-      color: "var(--dsw-alias-state-warn-label, #e8b339)"
+      color: "var(--ar-ink)"
     },
     glowDot: {
       width: 6,
@@ -836,14 +833,13 @@ var autoResumeClient = (() => {
       boxShadow: "0 0 9px currentColor"
     },
     glowClock: {
-      fontSize: 38,
+      fontSize: "var(--ar-clock-size, 38px)",
       lineHeight: 1.05,
       fontWeight: 650,
       letterSpacing: "-.01em",
       fontVariantNumeric: "tabular-nums",
       textAlign: "center",
-      color: "var(--dsw-alias-label-primary, #f2f2f2)",
-      textShadow: "0 0 22px rgba(255,255,255,.16)"
+      color: "var(--ar-ink)"
     },
     glowSvg: {
       position: "absolute",
@@ -854,27 +850,102 @@ var autoResumeClient = (() => {
     },
     glowFoot: {
       display: "flex",
+      flexDirection: "column",
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
       marginTop: 2,
       fontSize: 11.5,
-      color: "var(--dsw-alias-label-tertiary, rgba(127,127,127,.85))"
+      color: "var(--dsw-alias-label-tertiary, rgba(127,127,127,.85))",
+      width: "100%",
+      textAlign: "center",
+      overflowWrap: "anywhere"
     },
     glowLink: {
       appearance: "none",
-      border: "1px solid rgba(255,255,255,.12)",
-      background: "rgba(255,255,255,.045)",
-      padding: "4px 12px",
       borderRadius: 999,
       font: "inherit",
       fontSize: 11.5,
       lineHeight: 1.45,
-      color: "var(--dsw-alias-state-warn-label, #e8b339)",
       cursor: "pointer",
       transition: "background .15s ease, border-color .15s ease"
     }
   };
+  var css = `
+.ar-restart-surface {
+  --ar-card-height: max(0px, calc(var(--ar-view-bottom, 100%) - ${alignedTop} - 12px - env(safe-area-inset-bottom, 0px)));
+  --ar-surface: var(--dsw-alias-bg-layer-2, #f7f8fb);
+  --ar-ink: var(--dsw-alias-label-primary, #181b22);
+  --ar-border: var(--dsw-alias-border-l2, #9ba1ad);
+  background: var(--ar-surface);
+  color: var(--ar-ink);
+  border: 1px solid var(--ar-border);
+  box-shadow: 0 10px 32px rgba(11, 15, 29, .22);
+  overflow-wrap: anywhere;
+}
+[data-ds-dark-theme] .ar-restart-surface {
+  --ar-surface: var(--dsw-alias-bg-layer-2, #272a32);
+  --ar-ink: var(--dsw-alias-label-primary, #f3f4f7);
+  --ar-border: var(--dsw-alias-border-l2, #707786);
+}
+.ar-restart-surface[data-auto-resume="pulse-pill"] {
+  min-height: min(36px, var(--ar-card-height));
+  overflow: auto;
+}
+.ar-restart-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.ar-restart-actions button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--ar-border);
+  background: var(--dsw-alias-bg-layer-1, var(--ar-surface));
+  color: var(--ar-ink);
+  white-space: normal;
+}
+.ar-restart-actions button:focus-visible, .ar-restart-surface:focus-visible {
+  outline: 2px solid var(--ar-ink);
+  outline-offset: -2px;
+}
+.ar-restart-actions button:disabled { opacity: .65; cursor: default; }
+.ar-restart-progress { transition: stroke-dashoffset 1s linear, stroke 1s linear; }
+@supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) and (background: color-mix(in srgb, white, transparent)) {
+  .ar-restart-surface {
+    background: color-mix(in srgb, var(--ar-surface) 86%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(125%);
+    backdrop-filter: blur(12px) saturate(125%);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .ar-restart-surface {
+    background: var(--ar-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ar-restart-progress { transition: none; }
+}
+@media (max-width: 600px), (pointer: coarse) {
+  .ar-restart-actions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .ar-restart-surface[data-auto-resume="pulse-pill"] { min-height: min(44px, var(--ar-card-height)); }
+  .ar-restart-surface[data-auto-resume="pulse"] { padding: 8px 10px; }
+  .ar-restart-surface { --ar-clock-size: clamp(27px, 7vw, 34px); }
+}
+`;
+  function mountPulseStyles() {
+    if (typeof document === "undefined") return;
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    return () => style.remove();
+  }
 
   // web/pulse.js
   var h2 = import_react4.default.createElement;
@@ -914,6 +985,7 @@ var autoResumeClient = (() => {
       return h2("button", {
         type: "button",
         ref: anchor2,
+        className: "ar-restart-surface",
         style: pulseStyles.pulse,
         "data-auto-resume": "pulse-pill",
         "aria-expanded": false,
@@ -943,7 +1015,7 @@ var autoResumeClient = (() => {
     };
     return h2(
       "div",
-      { ref: anchor2, style: pulseStyles.glow, "data-auto-resume": "pulse" },
+      { ref: anchor2, className: "ar-restart-surface", style: pulseStyles.glow, "data-auto-resume": "pulse" },
       h2(
         "svg",
         {
@@ -962,7 +1034,7 @@ var autoResumeClient = (() => {
           strokeDasharray: `${PULSE_LEN} ${PULSE_LEN}`,
           strokeDashoffset: PULSE_LEN * (1 - ratio),
           strokeLinecap: "round",
-          style: { transition: "stroke-dashoffset 1s linear, stroke 1s linear" }
+          className: "ar-restart-progress"
         })
       ),
       h2(
@@ -971,13 +1043,13 @@ var autoResumeClient = (() => {
         h2("span", { style: pulseStyles.glowDot }),
         label
       ),
-      left !== void 0 ? h2("span", { style: pulseStyles.glowClock }, countdownOf(left)) : null,
+      left !== void 0 ? h2("span", { style: pulseStyles.glowClock, className: "ar-restart-clock" }, countdownOf(left)) : null,
       h2(
         "div",
         { style: pulseStyles.glowFoot },
         h2(
           "span",
-          { style: { display: "flex", gap: 12 } },
+          { className: "ar-restart-actions" },
           terminal ? null : h2("button", {
             type: "button",
             style: pulseStyles.glowLink,
@@ -1525,6 +1597,7 @@ var autoResumeClient = (() => {
     inject: ["slots", "uiSession", "locale", "uiConversation"],
     apply(ctx) {
       ctx.effect(() => ctx.locale.register(NS, { zh, en }), "auto-resume: dictionaries");
+      ctx.effect(mountPulseStyles, "auto-resume: countdown styles");
       const t = ctx.locale.bind(NS);
       ctx.slots.inject("conversation.view", () => ctx.slots.register({
         name: "conversation.view",

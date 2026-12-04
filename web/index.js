@@ -1,6 +1,7 @@
 import { NoteChip } from './chip.js'
 import { en, zh } from './locale.js'
 import { RestartPulse } from './pulse.js'
+import { mountPulseStyles } from './pulse-styles.js'
 import { AutoResumeView } from './view.js'
 import { createWakeRule, WakeNotice } from './wake.js'
 
@@ -10,6 +11,7 @@ export const plugin = {
   inject: ['slots', 'uiSession', 'locale', 'uiConversation'],
   apply(ctx) {
     ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'auto-resume: dictionaries')
+    ctx.effect(mountPulseStyles, 'auto-resume: countdown styles')
     const t = ctx.locale.bind(NS)
     ctx.slots.inject('conversation.view', () => ctx.slots.register({
       name: 'conversation.view',
