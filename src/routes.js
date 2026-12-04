@@ -3,6 +3,14 @@ import { disarmBySession, readAudit, readRestartMarks, readState, snapshot, stat
 import { probeBusy } from './busy.js'
 import { restartService } from './restart.js'
 
+function restartResponse(result) {
+  const { detail, busy, ...body } = result
+  return Response.json({ ...body, ...(busy ? { busy, busyAvailable: busy.available } : {}) }, {
+    status: result.ok ? 200 : 409,
+    headers: { 'cache-control': 'no-store' },
+  })
+}
+
 export function registerRoutes(ctx, stateDir, cfg, restart = restartService(ctx, stateDir, cfg)) {
   if (typeof ctx.inject !== 'function') return
   ctx.inject(['connection'], scoped => {
@@ -38,6 +46,7 @@ export function registerRoutes(ctx, stateDir, cfg, restart = restartService(ctx,
           restarts,
           task,
           busy,
+          busyAvailable: busy.available,
           waits,
           audit: readAudit(stateDir, 20),
         }, {
@@ -61,9 +70,9 @@ export function registerRoutes(ctx, stateDir, cfg, restart = restartService(ctx,
             sessionId: body?.sessionId, seconds: body?.delaySeconds,
             force: body?.force === true, manual: body?.manual === true,
           })
-          return Response.json(result, { status: result.ok ? 200 : 409 })
-        } catch (error) {
-          return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
+          return restartResponse(result)
+        } catch {
+          return Response.json({ ok: false, error: 'invalid-request' }, { status: 400 })
         }
       },
     })
@@ -80,9 +89,9 @@ export function registerRoutes(ctx, stateDir, cfg, restart = restartService(ctx,
         }
         try {
           const result = await restart.cancel(body?.sessionId, body?.taskId)
-          return Response.json(result, { status: result.ok ? 200 : 409 })
-        } catch (error) {
-          return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
+          return restartResponse(result)
+        } catch {
+          return Response.json({ ok: false, error: 'invalid-request' }, { status: 400 })
         }
       },
     })
@@ -101,9 +110,9 @@ export function registerRoutes(ctx, stateDir, cfg, restart = restartService(ctx,
           const result = await restart.request({
             sessionId: body?.sessionId, seconds: body?.delaySeconds, wait: true, manual: body?.manual === true,
           })
-          return Response.json(result, { status: result.ok ? 200 : 409 })
-        } catch (error) {
-          return Response.json({ ok: false, error: error?.message ?? String(error) }, { status: 400 })
+          return restartResponse(result)
+        } catch {
+          return Response.json({ ok: false, error: 'invalid-request' }, { status: 400 })
         }
       },
     })

@@ -237,7 +237,8 @@ export function AutoResumeView(props) {
       : h('div', { style: styles.hero },
           h('div', { style: styles.heroTop },
             h('span', { style: styles.heroDotIdle }),
-            h('span', { style: styles.heroKicker }, task ? taskLabel(task, t) : t('hero.idle'))),
+            h('span', { style: styles.heroKicker }, task ? taskLabel(task, t)
+              : data?.restartUnitsAvailable === false ? t('restart.stateUnavailable') : t('hero.idle'))),
           h('p', { style: styles.heroNote },
             myRestart !== undefined && myRestart.live !== true
               ? t('restart.done')
@@ -260,7 +261,9 @@ export function AutoResumeView(props) {
                   onClick: waitRestart,
                 }, t('action.waitRestart'))
               : null),
-          busyList.length > 0
+          data?.busyAvailable === false
+            ? h('p', { style: styles.heroNote }, t('busy.unavailable'))
+            : busyList.length > 0
             ? h('p', { style: styles.heroNote }, t('busy.title', { count: busyList.length }))
             : null)
 

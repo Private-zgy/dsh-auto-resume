@@ -134,7 +134,7 @@ export function retireNote(file) {
   if (typeof file !== 'string' || file === '') return
   try {
     const doneDir = join(dirname(file), 'done')
-    mkdirSync(doneDir, { recursive: true })
+    mkdirSync(doneDir, { recursive: true, mode: 0o700 })
     renameSync(file, join(doneDir, basename(file)))
   } catch {
     // 已经在 done/ 或者被并发删掉了，都当收工处理

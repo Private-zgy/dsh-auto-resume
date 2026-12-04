@@ -313,9 +313,12 @@ function createCoordinator(ctx, stateDir, cfg) {
         transition('timed-out')
         audit('restart', 'wait-timeout')
         options.onTimeout?.(probeBusy(ctx, sessionId))
-      } else if (probeBusy(ctx, sessionId).length === 0) {
-        const scheduled = await schedule(options, run)
-        options.onScheduled?.(scheduled)
+      } else {
+        const busy = probeBusy(ctx, sessionId)
+        if (busy.length === 0 && busy.available !== false) {
+          const scheduled = await schedule(options, run)
+          options.onScheduled?.(scheduled)
+        }
       }
     }
     timer = setInterval(() => { void tick() }, pollSeconds * 1000)
@@ -356,8 +359,10 @@ function createCoordinator(ctx, stateDir, cfg) {
       if (cancelling || activePhases.has(task?.phase)) return duplicate(busy)
       const verdict = guardVerdict(cfg, busy)
       if (verdict === 'block' && options.force !== true && options.wait !== true) {
-        audit('restart', 'blocked', options.sessionId)
-        return { ok: false, reason: 'busy', guarded: 'block', busy, message: describeBusy(busy), task }
+        const reason = busy.available === false ? 'busy-state-unavailable' : 'busy'
+        audit('restart', reason, options.sessionId)
+        const message = busy.available === false ? '暂时无法读取会话忙闲状态。' : describeBusy(busy)
+        return { ok: false, reason, guarded: 'block', busy, message, task }
       }
       return start(options, busy, options.wait === true || (verdict === 'wait' && options.force !== true))
     },

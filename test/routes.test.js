@@ -150,7 +150,7 @@ function coordinatedRoutes(context, config) {
     const response = await routes.get(`/api/auto-resume.${endpoint}`).fetch(req(body))
     return { code: response.status, ...(await response.json()) }
   }
-  return { busy, call, cfg }
+  return { busy, call, cfg, ctx, dir }
 }
 
 for (const [description, batches] of [
@@ -250,4 +250,89 @@ test('全局等待：查询卡住时状态仍可读取，取消后不会提交�
   lookup.resolve()
   assert.equal((await cancellation).task.phase, 'cancelled')
   assert.equal(launches, 0)
+})
+
+test('忙闲读取失败时继续等待，恢复后方可排程', async context => {
+  const { busy, call, ctx, cfg } = coordinatedRoutes(context)
+  const { list } = ctx.agents
+  const unit = `${cfg.restartUnitPrefix}.timer`
+  let launched = false
+  ctx.agents.list = () => { throw new Error('probe error') }
+  t.setRestartRunner(async (command, args) => {
+    if (args.includes('systemd-run')) launched = true
+    return { stdout: command === 'systemctl' && launched ? `${unit} loaded active waiting restart` : '' }
+  })
+  const waiting = await call('restart', { sessionId: 'session-a' })
+  assert.equal(waiting.busyAvailable, false)
+  assert.equal(waiting.task.phase, 'waiting')
+  context.mock.timers.tick(1000)
+  assert.equal((await call('state')).task.phase, 'waiting')
+  assert.equal(launched, false)
+  ctx.agents.list = list
+  busy.clear()
+  context.mock.timers.tick(1000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal((await call('state')).task.phase, 'scheduled')
+  assert.equal(launched, true)
+})
+
+test('排程状态不可用或命令出错时返回可审计的原因码', async context => {
+  const { call, dir } = coordinatedRoutes(context, { restartGuard: 'off' })
+  let stateAvailable = false
+  let commandCalls = 0
+  t.setRestartRunner(async command => {
+    if (command === 'systemctl') {
+      if (!stateAvailable) throw new Error('service state unavailable')
+      return { stdout: '' }
+    }
+    commandCalls += 1
+    throw new Error('synthetic internal command failure')
+  })
+  const request = { sessionId: 'session-example' }
+  const unavailable = await call('restart', request)
+  assert.equal(unavailable.code, 409)
+  assert.equal(unavailable.reason, 'state-unavailable')
+  assert.equal(unavailable.task.phase, 'failed')
+  assert.equal(commandCalls, 0)
+  stateAvailable = true
+  const failed = await call('restart', request)
+  assert.equal(failed.code, 409)
+  assert.equal(failed.reason, 'command-failed')
+  assert.equal(failed.task.phase, 'failed')
+  assert.equal(failed.detail, undefined)
+  assert.equal(commandCalls, 1)
+  assert.deepEqual(t.readAudit(dir).map(entry => [entry.taskId, entry.result]), [
+    [unavailable.task.id, 'state-unavailable'],
+    [failed.task.id, 'command-failed'],
+  ])
+})
+
+test('模型工具和 Web 读写同一个全局任务', async context => {
+  const dir = mkdtempSync(join(tmpdir(), 'auto-resume-tool-route-'))
+  const { ctx, routes } = ctxWithRoutes()
+  let tool
+  ctx.tools = { register(value) { tool = value } }
+  ctx.agents = {
+    list: () => [{ session: { id: 'session-b' } }],
+    turnBoundaryOf: () => ({ openTurnStartSeq: 1 }),
+  }
+  t.setRestartRunner(async () => ({ stdout: '' }))
+  context.after(() => {
+    t.stopAllWaits(dir)
+    t.setRestartRunner(undefined)
+    rmSync(dir, { recursive: true, force: true })
+  })
+  mod.apply(ctx, { enabled: false, stateDir: dir })
+  const session = id => ({ agent: { session: { id } } })
+  const wait = await tool.execute({ action: 'restart', note: 'Example task' }, session('session-a'))
+  assert.equal(wait.task.phase, 'waiting')
+  const read = await routes.get('/api/auto-resume.state').fetch()
+  assert.equal((await read.json()).task.id, wait.task.id)
+  const status = await tool.execute({ action: 'status' }, session('session-b'))
+  assert.equal(status.task.id, wait.task.id)
+  const cancel = await routes.get('/api/auto-resume.cancel').fetch(req({
+    sessionId: 'session-b', taskId: wait.task.id,
+  }))
+  assert.equal((await cancel.json()).task.phase, 'cancelled')
+  assert.equal((await tool.execute({ action: 'status' }, session('session-a'))).task.phase, 'cancelled')
 })

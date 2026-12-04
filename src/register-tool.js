@@ -67,6 +67,7 @@ export function registerTool(ctx, cfg, stateDir, restart) {
             },
           },
           guarded: { type: 'string' },
+          busyAvailable: { type: 'boolean' },
           waitUntil: { type: 'string' },
           task: {
             type: 'object',
@@ -106,12 +107,14 @@ export function registerTool(ctx, cfg, stateDir, restart) {
           ? `全局重启任务 ${task.id}（${task.phase}）${task.at ? `，计划 ${task.at} 执行` : ''}${task.deadline && task.phase === 'waiting' ? `，最晚等到 ${task.deadline}` : ''}。`
           : units === undefined ? '无法读取重启状态。' : '当前没有排着的重启。'
         const busy = probeBusy(ctx, callerId)
-        const busyLines = busy.length === 0
+        const busyLines = busy.available === false
+          ? '会话忙闲状态暂不可用。'
+          : busy.length === 0
           ? '当前没有检测到其他忙碌会话。'
           : `有 ${busy.length} 个会话在忙：${describeBusy(busy)}（守卫 ${cfg.restartGuard}）。`
         const tail = `\n\n${busyLines}`
         if (all.length === 0) {
-          return { ok: true, action, busy, task: task ?? undefined, message: `当前没有便条（${stateDir}）。\n${timerLines}${tail}` }
+          return { ok: true, action, busy, busyAvailable: busy.available, task: task ?? undefined, message: `当前没有便条（${stateDir}）。\n${timerLines}${tail}` }
         }
         const lines = all.map(state => {
           const wakes = Number.isInteger(state.wakeCount) && state.wakeCount > 0 ? state.wakeCount : 1
@@ -130,6 +133,8 @@ export function registerTool(ctx, cfg, stateDir, restart) {
           ok: true,
           action,
           busy,
+          busyAvailable: busy.available,
+          task: task ?? undefined,
           message: `共 ${all.length} 张便条（上限 ${cfg.maxWake} 张/次启动，目录 ${stateDir}）：\n${lines.join('\n')}\n\n${timerLines}${tail}`,
         }
       }
@@ -158,23 +163,27 @@ export function registerTool(ctx, cfg, stateDir, restart) {
           throw new Error('拿不到当前会话 id，没法定位便条。')
         }
         const timer = await restart.cancel(callerId)
+        const cancelMessage = !timer.ok
+          ? '无法确认全局重启已取消，请检查重启状态。'
+          : timer.waitCancelled ? '已取消全局重启等待。'
+            : timer.cancelled ? `顺带取消了排着的重启（${timer.unit}）。` : ''
         const file = stateFile(stateDir, callerId)
         const state = readState(file)
         if (state === undefined) {
           return {
-            ok: true,
+            ok: timer.ok,
             action,
-            message: timer.cancelled
-              ? `本会话没有便条；顺手取消了排着的重启（${timer.unit}）。`
-              : '本会话没有便条，也没有排着的重启，无需撤销。',
+            message: `本会话没有便条。${cancelMessage}`,
+            task: timer.task ?? undefined,
             sessionId: callerId,
           }
         }
         writeState(file, { ...state, skipped: 'disarmed' })
         return {
-          ok: true,
+          ok: timer.ok,
           action,
-          message: `已撤销本会话（${callerId}）的重启唤醒。${timer.cancelled ? `顺带取消了排着的重启（${timer.unit}）。` : ''}`,
+          message: `已撤销本会话（${callerId}）的重启唤醒。${cancelMessage}`,
+          task: timer.task ?? undefined,
           file,
           sessionId: callerId,
         }
@@ -230,13 +239,13 @@ export function registerTool(ctx, cfg, stateDir, restart) {
         const { busy, guarded, task } = scheduled
         if (guarded === 'block') {
           return {
-            ok: false, action, file, sessionId: callerId, busy, guarded,
+            ok: false, action, file, sessionId: callerId, busy, busyAvailable: busy.available, guarded,
             message: `便条已写好（${file}），但重启被守卫拦下：${scheduled.message}。`,
           }
         }
         if (guarded === 'wait') {
           return {
-            ok: true, action, file, sessionId: callerId, busy, guarded, task, waitUntil: scheduled.deadline,
+            ok: true, action, file, sessionId: callerId, busy, busyAvailable: busy.available, guarded, task, waitUntil: scheduled.deadline,
             message: `便条已写好（${file}），重启先挂着等：${describeBusy(busy)}。最晚等到 ${scheduled.deadline}。`,
           }
         }
@@ -250,7 +259,7 @@ export function registerTool(ctx, cfg, stateDir, restart) {
               : scheduled.reason === 'same-session-cooldown'
                 ? `本会话 ${Math.round((cfg.sameSessionRestartMinutes * 60) - scheduled.remainSeconds)} 秒前才排过重启（${scheduled.at}），要等 ${scheduled.remainSeconds} 秒才允许再排；确定要再来一次就带 force:true。`
                 : `排重启失败：${scheduled.detail ?? scheduled.reason}`
-          return { ok: false, action, file, sessionId: callerId, busy, task: task ?? undefined, restartUnit: scheduled.unit, message: `便条已写好（${file}）。${why}` }
+          return { ok: false, action, file, sessionId: callerId, busy, busyAvailable: busy.available, task: task ?? undefined, restartUnit: scheduled.unit, message: `便条已写好（${file}）。${why}` }
         }
         const busyNote = busy.length === 0
           ? ''
@@ -264,6 +273,7 @@ export function registerTool(ctx, cfg, stateDir, restart) {
           restartAt: scheduled.at,
           task,
           busy,
+          busyAvailable: busy.available,
           message: `已写下便条并排好重启：${seconds} 秒后（${scheduled.at}）执行，unit=${scheduled.unit}。\n计划：${note}\n位置：${file}${capacityNote}${busyNote}\n反悔就调 action=cancel（只停重启）或 action=disarm（连便条一起撤）。`,
         }
       }

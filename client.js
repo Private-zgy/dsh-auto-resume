@@ -321,6 +321,8 @@ var autoResumeClient = (() => {
     "restart.cancelled": "重启已取消",
     "restart.timedOut": "等待超时，重启已放弃",
     "restart.failed": "重启排程失败",
+    "restart.stateUnavailable": "暂时无法确认重启状态",
+    "busy.unavailable": "暂时无法读取会话忙闲状态。",
     "wake.tag": "插件投递",
     "wake.plan": "重启前留下的计划",
     "wake.checks": "唤醒后先自查",
@@ -407,6 +409,8 @@ var autoResumeClient = (() => {
     "restart.cancelled": "Restart cancelled",
     "restart.timedOut": "Restart wait timed out",
     "restart.failed": "Scheduling the restart failed",
+    "restart.stateUnavailable": "Restart status is temporarily unavailable",
+    "busy.unavailable": "Session activity is temporarily unavailable.",
     "wake.tag": "delivered by plugin",
     "wake.plan": "Plan left before the restart",
     "wake.checks": "Self-check first",
@@ -1307,7 +1311,7 @@ var autoResumeClient = (() => {
         "div",
         { style: styles.heroTop },
         h3("span", { style: styles.heroDotIdle }),
-        h3("span", { style: styles.heroKicker }, task ? taskLabel(task, t) : t("hero.idle"))
+        h3("span", { style: styles.heroKicker }, task ? taskLabel(task, t) : data?.restartUnitsAvailable === false ? t("restart.stateUnavailable") : t("hero.idle"))
       ),
       h3(
         "p",
@@ -1329,7 +1333,7 @@ var autoResumeClient = (() => {
           onClick: waitRestart
         }, t("action.waitRestart")) : null
       ),
-      busyList.length > 0 ? h3("p", { style: styles.heroNote }, t("busy.title", { count: busyList.length })) : null
+      data?.busyAvailable === false ? h3("p", { style: styles.heroNote }, t("busy.unavailable")) : busyList.length > 0 ? h3("p", { style: styles.heroNote }, t("busy.title", { count: busyList.length })) : null
     );
     return h3(
       "div",

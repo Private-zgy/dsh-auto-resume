@@ -24,10 +24,16 @@ export function probeBusy(ctx, exceptId) {
     wdSvc = undefined
   }
   let agents = []
+  out.available = typeof agentSvc?.list === 'function' && typeof agentSvc?.turnBoundaryOf === 'function'
   try {
     agents = typeof agentSvc?.list === 'function' ? agentSvc.list() : []
+    if (!Array.isArray(agents)) {
+      agents = []
+      out.available = false
+    }
   } catch {
     agents = []
+    out.available = false
   }
   out.probed = agents.length
   let skippedSubagents = 0
@@ -39,7 +45,7 @@ export function probeBusy(ctx, exceptId) {
     // 重启时跟着父会话一起没，不该单独算一个"会被掐断的会话"。不排掉它们，
     // 一个会话带六个子代理就会显示"有 6 个会话正在忙"。
     const meta = session?.meta
-    if (meta !== undefined && (meta.origin === 'subagent' || meta.parentSession !== undefined)) {
+    if (meta && (meta.origin === 'subagent' || meta.parentSession !== undefined)) {
       skippedSubagents += 1
       continue
     }
@@ -52,14 +58,14 @@ export function probeBusy(ctx, exceptId) {
         since = boundary.openTurnStartSeq
       }
     } catch {
-      // 读不到边界就当它没在跑。
+      out.available = false
     }
     try {
       if (typeof terminalSvc?.hasOwnerActivity === 'function' && terminalSvc.hasOwnerActivity(agent)) {
         reasons.push('terminal')
       }
     } catch {
-      // 终端服务没挂或不支持，忽略。
+      out.available = false
     }
     if (reasons.length === 0) continue
     let cwd = ''
@@ -102,8 +108,8 @@ export function busySessions(ctx, exceptId) {
  * @param busy probeBusy 的结果
  */
 export function guardVerdict(cfg, busy) {
-  if (!Array.isArray(busy) || busy.length === 0) return 'allow'
   if (cfg.restartGuard === 'off') return 'allow'
+  if (Array.isArray(busy) && busy.length === 0 && busy.available !== false) return 'allow'
   if (cfg.restartGuard === 'wait') return 'wait'
   return 'block'
 }
