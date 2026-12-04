@@ -3,12 +3,20 @@ export const PULSE_H = 124
 export const PULSE_R = 14
 export const PULSE_LEN = 2 * (PULSE_W + PULSE_H) - 8 * PULSE_R + 2 * Math.PI * PULSE_R
 
+const alignedTop = 'max(calc(var(--dsh-frame-overlay-top, 20px) + 52px), calc(var(--ar-view-top, 0px) + 12px + env(safe-area-inset-top, 0px)))'
+const anchor = {
+  position: 'absolute',
+  top: alignedTop,
+  left: 'calc(var(--ar-anchor-x, 50%) + (env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2)',
+  transform: 'translateX(-50%)',
+  maxWidth: 'max(0px, calc(var(--ar-anchor-width, 100%) - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)))',
+  maxHeight: `max(0px, calc(var(--ar-view-bottom, 100%) - ${alignedTop} - 12px - env(safe-area-inset-bottom, 0px)))`,
+  boxSizing: 'border-box',
+}
+
 export const pulseStyles = {
   pulse: {
-    position: 'absolute',
-    top: 'calc(var(--dsh-frame-overlay-top, 20px) + 52px)',
-    left: '50%',
-    transform: 'translateX(-50%)',
+    ...anchor,
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
@@ -24,14 +32,9 @@ export const pulseStyles = {
     cursor: 'pointer',
   },
   glow: {
-    position: 'absolute',
-    top: 'calc(var(--dsh-frame-overlay-top, 20px) + 52px)',
-    left: '50%',
-    transform: 'translateX(-50%)',
+    ...anchor,
     width: PULSE_W,
-    maxWidth: 'calc(100% - 24px)',
     height: PULSE_H,
-    boxSizing: 'border-box',
     padding: '12px 18px 10px',
     borderRadius: 14,
     background: 'linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 62%), var(--dsw-alias-bg-layer-2, #1b1b1e)',

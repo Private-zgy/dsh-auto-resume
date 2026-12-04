@@ -430,7 +430,7 @@ var autoResumeClient = (() => {
   };
 
   // web/pulse.js
-  var import_react3 = __toESM(__require("react"), 1);
+  var import_react4 = __toESM(__require("react"), 1);
 
   // web/styles.js
   var styles = {
@@ -726,17 +726,70 @@ var autoResumeClient = (() => {
     return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
   }
 
+  // web/pulse-anchor.js
+  var import_react3 = __toESM(__require("react"), 1);
+  function usePulseAnchor(visible, collapsed) {
+    const ref = import_react3.default.useRef(null);
+    import_react3.default.useLayoutEffect(() => {
+      const node = ref.current;
+      if (!visible || !node) return;
+      const overlay = node.closest("[data-shell-overlay]");
+      if (!overlay) return;
+      const center = overlay.parentElement?.querySelector(":scope > [data-rightbar-col]")?.previousElementSibling ?? overlay;
+      const viewport = window.visualViewport;
+      const update = () => {
+        const frame = overlay.getBoundingClientRect();
+        const column = center.getBoundingClientRect();
+        const viewLeft = viewport?.offsetLeft ?? 0;
+        const viewTop = viewport?.offsetTop ?? 0;
+        const viewRight = viewLeft + (viewport?.width ?? window.innerWidth);
+        const viewBottom = viewTop + (viewport?.height ?? window.innerHeight);
+        const left = Math.max(column.left, frame.left, viewLeft);
+        const right = Math.min(column.right, frame.right, viewRight);
+        const fallbackLeft = Math.max(frame.left, viewLeft);
+        const fallbackRight = Math.min(frame.right, viewRight);
+        const width = right > left ? right - left : Math.max(0, fallbackRight - fallbackLeft);
+        const middle = (right > left ? left : fallbackLeft) + width / 2;
+        node.style.setProperty("--ar-anchor-x", `${middle - frame.left}px`);
+        node.style.setProperty("--ar-anchor-width", `${width}px`);
+        node.style.setProperty("--ar-view-top", `${viewTop - frame.top}px`);
+        node.style.setProperty("--ar-view-bottom", `${viewBottom - frame.top}px`);
+      };
+      const observer = typeof ResizeObserver === "function" ? new ResizeObserver(update) : void 0;
+      observer?.observe(overlay);
+      observer?.observe(center);
+      viewport?.addEventListener("resize", update);
+      viewport?.addEventListener("scroll", update);
+      window.addEventListener("resize", update);
+      update();
+      return () => {
+        observer?.disconnect();
+        viewport?.removeEventListener("resize", update);
+        viewport?.removeEventListener("scroll", update);
+        window.removeEventListener("resize", update);
+      };
+    }, [visible, collapsed]);
+    return ref;
+  }
+
   // web/pulse-styles.js
   var PULSE_W = 300;
   var PULSE_H = 124;
   var PULSE_R = 14;
   var PULSE_LEN = 2 * (PULSE_W + PULSE_H) - 8 * PULSE_R + 2 * Math.PI * PULSE_R;
+  var alignedTop = "max(calc(var(--dsh-frame-overlay-top, 20px) + 52px), calc(var(--ar-view-top, 0px) + 12px + env(safe-area-inset-top, 0px)))";
+  var anchor = {
+    position: "absolute",
+    top: alignedTop,
+    left: "calc(var(--ar-anchor-x, 50%) + (env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 2)",
+    transform: "translateX(-50%)",
+    maxWidth: "max(0px, calc(var(--ar-anchor-width, 100%) - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)))",
+    maxHeight: `max(0px, calc(var(--ar-view-bottom, 100%) - ${alignedTop} - 12px - env(safe-area-inset-bottom, 0px)))`,
+    boxSizing: "border-box"
+  };
   var pulseStyles = {
     pulse: {
-      position: "absolute",
-      top: "calc(var(--dsh-frame-overlay-top, 20px) + 52px)",
-      left: "50%",
-      transform: "translateX(-50%)",
+      ...anchor,
       display: "inline-flex",
       alignItems: "center",
       gap: 6,
@@ -752,14 +805,9 @@ var autoResumeClient = (() => {
       cursor: "pointer"
     },
     glow: {
-      position: "absolute",
-      top: "calc(var(--dsh-frame-overlay-top, 20px) + 52px)",
-      left: "50%",
-      transform: "translateX(-50%)",
+      ...anchor,
       width: PULSE_W,
-      maxWidth: "calc(100% - 24px)",
       height: PULSE_H,
-      boxSizing: "border-box",
       padding: "12px 18px 10px",
       borderRadius: 14,
       background: "linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,0) 62%), var(--dsw-alias-bg-layer-2, #1b1b1e)",
@@ -829,36 +877,50 @@ var autoResumeClient = (() => {
   };
 
   // web/pulse.js
-  var h2 = import_react3.default.createElement;
+  var h2 = import_react4.default.createElement;
   function RestartPulse({ t }) {
     const { data, pending } = useSnapshot();
-    const [, tick] = import_react3.default.useState(0);
-    const [mutedAt, setMutedAt] = import_react3.default.useState(void 0);
-    const [cancelling, setCancelling] = import_react3.default.useState(false);
-    const [failedAt, setFailedAt] = import_react3.default.useState(void 0);
+    const [, tick] = import_react4.default.useState(0);
+    const [mutedAt, setMutedAt] = import_react4.default.useState(void 0);
+    const [cancelling, setCancelling] = import_react4.default.useState(false);
+    const [failedAt, setFailedAt] = import_react4.default.useState(void 0);
     const now = Date.now() + snapshotHub.clockOffset;
     const live = restartTask(data, pending, now);
     const visible = live !== void 0 && live.phase !== "cancelled" && live.phase !== "finished";
     const ticking = visible && (live.phase === "scheduled" || live.phase === "waiting");
-    import_react3.default.useEffect(() => {
+    const identity = live?.id ?? live?.at ?? live?.deadline ?? live?.phase;
+    const collapsed = identity !== void 0 && mutedAt === identity;
+    const anchor2 = usePulseAnchor(visible, collapsed);
+    const focusControl = import_react4.default.useRef(false);
+    import_react4.default.useLayoutEffect(() => {
+      if (!focusControl.current || !anchor2.current) return;
+      focusControl.current = false;
+      const control = collapsed ? anchor2.current : anchor2.current.querySelector("[data-ar-dismiss]");
+      control?.focus({ preventScroll: true });
+    }, [collapsed, anchor2]);
+    import_react4.default.useEffect(() => {
       if (!ticking) return;
       const timer = setInterval(() => tick((value) => value + 1), 1e3);
       return () => clearInterval(timer);
     }, [ticking]);
     if (!visible) return null;
-    const identity = live.id ?? live.at ?? live.deadline ?? live.phase;
     const terminal = live.phase === "failed" || live.phase === "timed-out";
     const end = Date.parse(live.phase === "waiting" ? live.deadline : live.at);
     const left = Number.isFinite(end) ? Math.max(0, Math.ceil((end - now) / 1e3)) : void 0;
     const label = taskLabel(live, t);
     const total = live.seconds > 0 ? live.seconds : data?.config?.restartDelaySeconds ?? 45;
     const ratio = Math.min(1, (left ?? 0) / total);
-    if (mutedAt === identity) {
+    if (collapsed) {
       return h2("button", {
         type: "button",
+        ref: anchor2,
         style: pulseStyles.pulse,
         "data-auto-resume": "pulse-pill",
-        onClick: () => setMutedAt(void 0)
+        "aria-expanded": false,
+        onClick: () => {
+          focusControl.current = true;
+          setMutedAt(void 0);
+        }
       }, left === void 0 ? label : `${label} ${countdownOf(left)}`);
     }
     const cancel = async () => {
@@ -881,7 +943,7 @@ var autoResumeClient = (() => {
     };
     return h2(
       "div",
-      { style: pulseStyles.glow, "data-auto-resume": "pulse" },
+      { ref: anchor2, style: pulseStyles.glow, "data-auto-resume": "pulse" },
       h2(
         "svg",
         {
@@ -905,7 +967,7 @@ var autoResumeClient = (() => {
       ),
       h2(
         "span",
-        { style: pulseStyles.glowTitle },
+        { style: pulseStyles.glowTitle, role: "status" },
         h2("span", { style: pulseStyles.glowDot }),
         label
       ),
@@ -925,7 +987,12 @@ var autoResumeClient = (() => {
           h2("button", {
             type: "button",
             style: pulseStyles.glowLink,
-            onClick: () => setMutedAt(identity)
+            "data-ar-dismiss": true,
+            "aria-expanded": true,
+            onClick: () => {
+              focusControl.current = true;
+              setMutedAt(identity);
+            }
           }, t("pulse.dismiss"))
         ),
         failedAt === identity ? h2("span", { role: "alert", style: { color: "var(--dsw-alias-state-warn-label)" } }, t("pulse.cancelFail")) : null
@@ -934,11 +1001,11 @@ var autoResumeClient = (() => {
   }
 
   // web/view.js
-  var import_react4 = __toESM(__require("react"), 1);
+  var import_react5 = __toESM(__require("react"), 1);
   var DISARM_ROUTE = "/api/auto-resume.disarm";
   var RESTART_ROUTE = "/api/auto-resume.restart";
   var WAIT_ROUTE = "/api/auto-resume.wait";
-  var h3 = import_react4.default.createElement;
+  var h3 = import_react5.default.createElement;
   function PrimaryButton({ label, onClick, disabled, warn }) {
     const base = warn === true ? styles.buttonPrimaryWarn : styles.buttonPrimary;
     const rest = warn === true ? "transparent" : "var(--dsw-alias-button-primary-fill)";
@@ -957,7 +1024,7 @@ var autoResumeClient = (() => {
     }, label);
   }
   function Fold({ title, count, children }) {
-    const [open, setOpen] = import_react4.default.useState(false);
+    const [open, setOpen] = import_react5.default.useState(false);
     return h3(
       "div",
       { style: styles.fold },
@@ -1014,11 +1081,11 @@ var autoResumeClient = (() => {
   function AutoResumeView(props) {
     const { sessionId, t } = props;
     const { data, pending, error, reload } = useSnapshot();
-    const [busy, setBusy] = import_react4.default.useState(false);
-    const [notice, setNotice] = import_react4.default.useState(void 0);
-    const [, tick] = import_react4.default.useState(0);
+    const [busy, setBusy] = import_react5.default.useState(false);
+    const [notice, setNotice] = import_react5.default.useState(void 0);
+    const [, tick] = import_react5.default.useState(0);
     const now = Date.now();
-    import_react4.default.useEffect(() => {
+    import_react5.default.useEffect(() => {
       const timer = setInterval(() => tick((value) => value + 1), 1e3);
       return () => clearInterval(timer);
     }, []);
@@ -1026,7 +1093,7 @@ var autoResumeClient = (() => {
     const mine = entries.find((entry) => entry.sessionId === sessionId);
     const others = entries.filter((entry) => entry.sessionId !== sessionId);
     const config = data !== void 0 ? data.config : void 0;
-    const disarm = import_react4.default.useCallback(async (target) => {
+    const disarm = import_react5.default.useCallback(async (target) => {
       setBusy(true);
       try {
         await fetch(DISARM_ROUTE, {
@@ -1039,7 +1106,7 @@ var autoResumeClient = (() => {
         setBusy(false);
       }
     }, [reload]);
-    const post = import_react4.default.useCallback(async (route, body) => {
+    const post = import_react5.default.useCallback(async (route, body) => {
       setBusy(true);
       try {
         const response = await fetch(route, {
@@ -1057,7 +1124,7 @@ var autoResumeClient = (() => {
         setBusy(false);
       }
     }, []);
-    const scheduleRestart = import_react4.default.useCallback(async () => {
+    const scheduleRestart = import_react5.default.useCallback(async () => {
       const payload = await post(RESTART_ROUTE, {
         sessionId,
         delaySeconds: config !== void 0 ? config.restartDelaySeconds : 45,
@@ -1082,7 +1149,7 @@ var autoResumeClient = (() => {
         setBusy(false);
       }
     };
-    const waitRestart = import_react4.default.useCallback(() => {
+    const waitRestart = import_react5.default.useCallback(() => {
       void post(WAIT_ROUTE, {
         sessionId,
         delaySeconds: config !== void 0 ? config.restartDelaySeconds : 45,
@@ -1277,8 +1344,8 @@ var autoResumeClient = (() => {
   }
 
   // web/wake.js
-  var import_react5 = __toESM(__require("react"), 1);
-  var h4 = import_react5.default.createElement;
+  var import_react6 = __toESM(__require("react"), 1);
+  var h4 = import_react6.default.createElement;
   var WAKE_HEADS = [
     "[auto-resume] dsh 刚刚重启过",
     "[auto-resume] dsh has just restarted"
@@ -1402,7 +1469,7 @@ var autoResumeClient = (() => {
   function WakeNotice(props) {
     const { raw, t } = props;
     const parsed = parseWake(raw);
-    const [open, setOpen] = import_react5.default.useState(false);
+    const [open, setOpen] = import_react6.default.useState(false);
     const toggle = () => setOpen((value) => !value);
     return h4(
       "div",
