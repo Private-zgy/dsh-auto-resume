@@ -23,6 +23,8 @@ function renderWithHooks(component) {
           hooks[i] = { deps, cleanup: effect() }
         })
       }
+      react.useLayoutEffect = react.useEffect
+      react.useRef = value => hooks[index++] ??= { current: value }
       const tree = component(props)
       for (const effect of effects) effect()
       return tree
@@ -140,4 +142,28 @@ test('浮层与标签页共享倒计时，收起可恢复，取消失败后仍�
   await find(renderTab(), node => node.children.includes('action.reload')).props.onClick()
   await settle()
   assert.equal(renderPulse(), null)
+
+  const task = { id: 'task-example', sessionId: 'session-b', deadline: new Date(now - clockSkew + 9000).toISOString() }
+  snapshot.task = { ...task, phase: 'waiting' }
+  const reload = () => find(renderTab(), node => node.children.includes('action.reload')).props.onClick()
+  await reload()
+  await settle()
+  assert.ok(find(renderPulse(), node => node.children.includes('hero.waiting')))
+  assert.ok(find(renderTab(), node => node.children.includes('hero.waiting')))
+  find(renderPulse(), node => node.children.includes('pulse.dismiss')).props.onClick()
+
+  snapshot.task = { ...task, phase: 'preparing' }
+  await reload()
+  await settle()
+  assert.equal(renderPulse().props['data-auto-resume'], 'pulse-pill')
+  assert.ok(find(renderPulse(), node => node.children.includes('restart.preparing')))
+  assert.ok(find(renderTab(), node => node.children.includes('restart.preparing')))
+  renderPulse().props.onClick()
+
+  snapshot.task = { ...task, phase: 'timed-out' }
+  await reload()
+  await settle()
+  assert.ok(find(renderPulse(), node => node.children.includes('restart.timedOut')))
+  assert.ok(find(renderTab(), node => node.children.includes('restart.timedOut')))
+  assert.equal(find(renderPulse(), node => node.children.includes('pulse.cancel')), undefined)
 })

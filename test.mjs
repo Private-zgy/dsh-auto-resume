@@ -428,6 +428,10 @@ test('一次性便条：唤醒后挪进 done/，下一次启动不再认领', as
   await new Promise(r => setTimeout(r, 120))
   assert.equal(existsSync(file), false, '用过的便条要从列表里消失')
   const archived = t.readState(join(dir, 'done', basename(file)))
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(join(dir, 'done')).mode & 0o777, 0o700)
+    assert.equal(statSync(join(dir, 'done', basename(file))).mode & 0o777, 0o600)
+  }
   assert.equal(archived.skipped, 'resumed', '留下一次性标记')
   assert.ok(typeof archived.resumedAt === 'string')
 })

@@ -130,12 +130,17 @@ auto_resume({ action: 'restart', note: '...', checks: '...', restartDelaySeconds
 ## 文件结构
 
 ```
-index.js          入口：inject / apply、启动扫描唤醒、工具定义；其余实现从 src/ re-export
-src/state.js      状态目录与便条：读写、审计、过期与续条判定
-src/restart.js    重启：unit 名、排/取消、等空闲、忙探测、toPlain
-src/routes.js     Web 路由：/api/auto-resume.state|disarm|restart|cancel
-src/tools.js      工具侧纯逻辑：命令文本拆解、直排重启识别、守卫分流
-client.js         「重启续航」标签页（无 JSX，React.createElement）
+index.js          Cordis 入口与兼容导出
+src/state.js      便条、重启记录和审计的持久化
+src/restart.js    全局重启协调与任务状态
+src/systemd.js    systemd 命令参数、执行器和状态查询
+src/busy.js       宿主会话与终端的忙闲探测
+src/wake.js       启动扫描、唤醒和投递
+src/routes.js     Web 路由与便条过期提醒
+src/register-tool.js  auto_resume 工具注册与输出
+src/tools.js      工具守卫和命令文本识别
+web/              插槽、快照订阅、倒计时、便条与唤醒界面的源码
+client.js         DSH 安装包加载的生成产物
 locale/           zh / en 文案
 scripts/          check-client.mjs 静态自检 · smoke.mjs 冒烟 · wait-then-restart.sh 一次性补位
 test.mjs          流程测试（临时目录 + 假 ctx）
@@ -145,8 +150,10 @@ docs/             DETAIL.zh.md（中文，主）/ DETAIL.md（英文）
 
 ## 测试
 
+用 `npm ci` 安装开发依赖。改动 `web/` 后运行 `npm run build:client` 并提交生成的 `client.js`。安装包直接提供该产物。
+
 ```bash
-npm test        # client 静态自检 + 65 条流程测试 + 9 条纯函数单测
+npm test        # 客户端产物校验、静态自检和回归测试
 npm run lint    # 只做语法检查（node --check）
 npm run smoke   # 假 ctx 的端到端冒烟
 npm run verify  # 上面三件一起跑

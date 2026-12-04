@@ -1,31 +1,11 @@
 #!/usr/bin/env node
-/**
- * client.js 静态自检：字典 key、样式引用、文案占位符三件事。
- *
- * 为什么要有它：client.js 是单文件的大字典 + 大样式表，宿主没有 HMR，
- * 改完不重启看不到效果；而这些错误（少一个 key、引用不存在的样式、
- * 文案里 {seconds} 没传参）在界面上只表现为「一片空白」或「字面量」，
- * 靠肉眼很难发现，所以先用脚本拦住。
- *
- * 用法：node scripts/check-client.mjs   （npm test 会带上它）
- */
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync, readdirSync } from 'node:fs'
+const web = new URL('../web/', import.meta.url)
+const read = name => readFileSync(new URL(name, web), 'utf8')
+const src = readdirSync(web).filter(name => name.endsWith('.js')).map(read).join('\n')
 
-const here = dirname(fileURLToPath(import.meta.url))
-const src = readFileSync(join(here, '..', 'client.js'), 'utf8')
-
-const block = (startMarker, endMarker) => {
-  const start = src.indexOf(startMarker)
-  const end = src.indexOf(endMarker, start)
-  return src.slice(start, end)
-}
-
-const zh = block('const zh = {', '\n    const en = {')
-const en = block('const en = {', '\n    const styles = {')
-const stylesSrc = block('const styles = {', '\n    /** 把 ISO 时间变成')
-
+const [zh, en] = read('locale.js').split('export const en =')
+const stylesSrc = read('styles.js')
 const keysOf = text => new Set([...text.matchAll(/'([a-zA-Z][\w.]*)':/g)].map(m => m[1]))
 const zhKeys = keysOf(zh)
 const enKeys = keysOf(en)
@@ -36,8 +16,8 @@ const missingEn = [...used].filter(k => !enKeys.has(k))
 const onlyZh = [...zhKeys].filter(k => !enKeys.has(k))
 const onlyEn = [...enKeys].filter(k => !zhKeys.has(k))
 
-const definedStyles = new Set([...stylesSrc.matchAll(/^\s{6}(\w+):/gm)].map(m => m[1]))
-const usedStyles = new Set([...src.matchAll(/styles\.(\w+)/g)].map(m => m[1]))
+const definedStyles = new Set([...stylesSrc.matchAll(/^\s{2}(\w+):/gm)].map(m => m[1]))
+const usedStyles = new Set([...src.matchAll(/(?<![\w/-])styles\.(\w+)/g)].map(m => m[1]))
 const missingStyles = [...usedStyles].filter(k => !definedStyles.has(k))
 const unusedStyles = [...definedStyles].filter(k => !usedStyles.has(k))
 

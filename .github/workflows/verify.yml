@@ -1,0 +1,31 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Run regression tests
+        run: |
+          log="$RUNNER_TEMP/auto-resume-verify.log"
+          if npm run verify >"$log" 2>&1; then
+            sed -n -E '/^ℹ (tests|pass|fail|skipped) /p; /^SMOKE OK$/p' "$log"
+          else
+            sed -n -E '/^✖ [^/]+\([0-9.]+ms\)$/p; /^ℹ (tests|pass|fail|skipped) /p' "$log"
+            exit 1
+          fi
+      - name: Check scheduling with an isolated systemd no-op timer
+        run: node scripts/smoke-systemd.mjs
+      - run: git diff --check
